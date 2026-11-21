@@ -63,8 +63,8 @@ setup_server_other_choice: __other__
 
 # Passwords generated for this server only: one
 # initial_configure_generated_password_<name> fact per entry. `length`
-# overrides the default length; `upper_digits_only: true` limits the
-# password to A-Z and 0-9.
+# overrides the default length; the other keys that tune the characters are
+# listed in roles/setup/common/tasks/generate_passwords.yml.
 setup_server_password_length: 50
 setup_server_password_special_chars: "-=+!#$()[]"
 setup_server_generated_passwords:
@@ -88,7 +88,8 @@ setup_server_generated_passwords:
   - name: vpn_server_remnawave_metrics
   - name: vpn_server_remnawave_custom_login_route
   - name: vpn_server_remnawave_custom_login_route_path
-    upper_digits_only: true
+    lower: false
+    special: false
   - name: matrix_server_db_password
 
 # Preset answers for the prompts, by prompt id (see vars/prompts/host.yml),
