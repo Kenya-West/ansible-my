@@ -108,6 +108,7 @@
   tags:
     - never
     - update_config_soft
+    - restart_container_soft
 
 - name: compose_pull
   ansible.builtin.include_role:
@@ -130,12 +131,14 @@
       tags:
         - update_image_hard
         - update_config_hard
+        - restart_container_hard
   vars:
     project_paths:
       - "{{ dest_path_full }}"
   tags:
     - update_image_hard
     - update_config_hard
+    - restart_container_hard
 
 - name: compose_up
   ansible.builtin.include_role:
@@ -145,6 +148,7 @@
         - update_image_hard
         - update_image_soft
         - update_config_hard
+        - restart_container_hard
   vars:
     project_paths:
       - "{{ dest_path_full }}"
@@ -152,6 +156,7 @@
     - update_image_hard
     - update_image_soft
     - update_config_hard
+    - restart_container_hard
 
 - name: Add port {{ logporter_exporter_external_port | default('undefined') }} to UFW
   become: true

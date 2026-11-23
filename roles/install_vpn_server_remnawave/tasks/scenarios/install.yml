@@ -91,12 +91,14 @@
       tags:
         - update_image_hard
         - update_config_hard
+        - restart_container_hard
   vars:
     project_paths:
       - "{{ dest_path_full }}"
   tags:
     - update_image_hard
     - update_config_hard
+    - restart_container_hard
 
 - name: Collect webhook URLs for supported projects
   ansible.builtin.include_tasks:
@@ -137,6 +139,7 @@
   tags:
     - never
     - update_config_soft
+    - restart_container_soft
 
 - name: compose_up
   ansible.builtin.include_role:
@@ -146,6 +149,7 @@
         - update_image_hard
         - update_image_soft
         - update_config_hard
+        - restart_container_hard
   vars:
     project_paths:
       - "{{ dest_path_full }}"
@@ -153,6 +157,7 @@
     - update_image_hard
     - update_image_soft
     - update_config_hard
+    - restart_container_hard
 
 - name: Add port {{ vpn_server_remnawave_external_port | default('undefined') }} to UFW
   become: true

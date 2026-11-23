@@ -167,6 +167,7 @@
   tags:
     - never
     - update_config_soft
+    - restart_container_soft
 
 - name: unzip
   ansible.builtin.include_role:
@@ -216,12 +217,14 @@
       tags:
         - update_image_hard
         - update_config_hard
+        - restart_container_hard
   vars:
     project_paths:
       - "{{ dest_path_full }}"
   tags:
     - update_image_hard
     - update_config_hard
+    - restart_container_hard
 
 # Only where the compose is brought up next: Caddy takes port 80 back there.
 - name: Remove the cover where it is not active
@@ -245,6 +248,7 @@
         - update_image_hard
         - update_image_soft
         - update_config_hard
+        - restart_container_hard
   vars:
     project_paths:
       - "{{ dest_path_full }}"
@@ -252,6 +256,7 @@
     - update_image_hard
     - update_image_soft
     - update_config_hard
+    - restart_container_hard
 
 - name: Apply and check the cover REALITY falls back to
   ansible.builtin.include_tasks:

@@ -89,6 +89,7 @@
   tags:
     - never
     - update_config_soft
+    - restart_container_soft
 
 - name: compose_down
   ansible.builtin.include_role:
@@ -97,12 +98,14 @@
       tags:
         - update_image_hard
         - update_config_hard
+        - restart_container_hard
   vars:
     project_paths:
       - "{{ dest_path_full }}"
   tags:
     - update_image_hard
     - update_config_hard
+    - restart_container_hard
 
 - name: Launch YouTube region check script
   ansible.builtin.command: "./scripts/check-youtube-region.sh"
@@ -134,6 +137,7 @@
         - update_image_hard
         - update_image_soft
         - update_config_hard
+        - restart_container_hard
   vars:
     project_paths:
       - "{{ dest_path_full }}"
@@ -141,4 +145,5 @@
     - update_image_hard
     - update_image_soft
     - update_config_hard
+    - restart_container_hard
   when: youtube_region_result.rc == 124

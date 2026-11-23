@@ -65,12 +65,14 @@
       tags:
         - update_image_hard
         - update_config_hard
+        - restart_container_hard
   vars:
     project_paths:
       - "{{ dest_path_full }}"
   tags:
     - update_image_hard
     - update_config_hard
+    - restart_container_hard
 
 - name: copy_files_templating
   ansible.builtin.include_role:
@@ -104,6 +106,7 @@
   tags:
     - never
     - update_config_soft
+    - restart_container_soft
 
 - name: chown and chmod destination directory to UID and GID 472 with full permissions
   become: true
@@ -122,6 +125,7 @@
         - update_image_hard
         - update_image_soft
         - update_config_hard
+        - restart_container_hard
   vars:
     project_paths:
       - "{{ dest_path_full }}"
@@ -129,6 +133,7 @@
     - update_image_hard
     - update_image_soft
     - update_config_hard
+    - restart_container_hard
 
 - name: Add port {{ grafana_external_port | default('undefined') }} to UFW
   become: true
