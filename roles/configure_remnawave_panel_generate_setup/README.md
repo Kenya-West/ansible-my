@@ -386,7 +386,11 @@ automatic chains, unless it says `publish_direct: true`; U keeps exiting its
 own traffic. With `show_entry: false` (per relation, or as the node's
 default) the host is published under D's name alone - `🇫🇷 EU-6` instead of
 `🇫🇷 EU-6 | by 🇳🇱 EU-4` - so the node dialed is not named; a node can have one
-such relation only, as remarks are unique.
+such relation only, as remarks are unique. Between two global nodes, U is
+named by its own exit, as clients know it, rather than by its number among
+the chain entries, and without its egress suffix (below): `🇫🇷 EU-6 | by 🇳🇱
+EU-7`. A label of U's chain domain in `vpn_server_remnawave_hosts_labels`
+still wins.
 
 **IPv4 in, IPv6 out.** A node whose `egress.family` is `ipv6` exits its own
 traffic over IPv6 and is named so: `🇳🇱 EU-7 (IPv6)`
@@ -401,12 +405,11 @@ remna_node_hops:                       remna_node_hops:
   egress:                                from:
     interface: ens3                        - host: netrum-nl-5
     family: ipv6                             hidden: false
-                                             show_entry: false
 ```
 
 publishes `🇳🇱 EU-7 (IPv6)` (in over IPv4, out over IPv6 at netrum-nl-5) and
-`🇫🇷 EU-6` (dialed at netrum-nl-5, out at inet-fr-1), and nothing dialing
-inet-fr-1 itself.
+`🇫🇷 EU-6 | by 🇳🇱 EU-7` (dialed at netrum-nl-5, out at inet-fr-1), and
+nothing dialing inet-fr-1 itself.
 
 Refused, with the hosts named: a cycle of relations (`play2go-de-7 →
 senko-de-5 → play2go-de-7`), a hidden relation across censorship geos (it

@@ -1439,10 +1439,17 @@ class HopTests(unittest.TestCase):
                    and h['exit'] == 'net-europe-9.example.test')
         self.assertEqual((own['remark'], own['vless_route_id']), ('🇳🇱 EU-3 (IPv6)', 2))
         self.assertEqual(verify_problems(model, panel_with_outbounds(model, opts))['problems'], [])
-        # show_entry as the node's default, and its usual form.
+        # show_entry as the node's default, and its usual form. Between two
+        # global nodes the upstream is named by its own exit, not by its
+        # number among the chain entries (EU-2), and without its egress
+        # suffix: entered for another node, it hands over in IPv4.
         items[-1]['hops'] = {'from': ['eu-v6'], 'hidden': False}
         model = setup.remnawave_model(items, opts)
-        self.assertIn('🇫🇷 EU-2 | by 🇳🇱 EU-2', [h['remark'] for h in model['hosts']])
+        self.assertIn('🇫🇷 EU-2 | by 🇳🇱 EU-3', [h['remark'] for h in model['hosts']])
+        # A label of the chain domain itself still wins.
+        opts['labels'] = {'chain-europe-9.example.test': 'Gate'}
+        model = setup.remnawave_model(items, opts)
+        self.assertIn('🇫🇷 EU-2 | by Gate', [h['remark'] for h in model['hosts']])
 
     def test_an_auto_pair_whose_tails_meet_is_skipped_with_a_warning(self):
         items, opts = hop_scenario()

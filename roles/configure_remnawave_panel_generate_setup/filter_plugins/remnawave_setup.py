@@ -908,6 +908,11 @@ class _Hops(object):
         # (upstream domain, downstream domain) of the visible relations
         # published under the downstream's name alone (show_entry: false).
         self.unnamed_entry = set()
+        # (upstream domain, downstream domain) -> the upstream's own exit, for
+        # the visible relations between two global nodes: such an upstream is
+        # known to clients by its exit's name, so "D | by U" reads that name
+        # rather than U's number among the chain entries.
+        self.entry_named_as_exit = {}
         self.relations = []
         edges = {}
         for node in nodes:
@@ -921,9 +926,15 @@ class _Hops(object):
                 else:
                     self.visible.append((self.entry_of[relation['host']][0],
                                          self.exit_of[node['name']][0]))
+                    pair = (self.entry_of[relation['host']][0]['domain'],
+                            self.exit_of[node['name']][0]['domain'])
                     if not relation['show_entry']:
-                        self.unnamed_entry.add((self.entry_of[relation['host']][0]['domain'],
-                                                self.exit_of[node['name']][0]['domain']))
+                        self.unnamed_entry.add(pair)
+                    upstream_exits = self.exit_of.get(relation['host']) or []
+                    if (len(upstream_exits) == 1
+                            and self.node[relation['host']]['scope']['kind'] == 'global'
+                            and node['scope']['kind'] == 'global'):
+                        self.entry_named_as_exit[pair] = upstream_exits[0]
         cycle = _find_cycle(edges)
         if cycle:
             raise AnsibleFilterError(
@@ -1235,8 +1246,10 @@ def remnawave_model(nodes, options):
     egress_suffix = options.get('remark_egress_suffix')
     if egress_suffix is None:
         egress_suffix = {'ipv6': ' (IPv6)'}
-    # Only as an exit: entered for another node, it hands over in IPv4.
+    # Only as an exit: entered for another node, it hands over in IPv4. The
+    # name without it is what a relation entered there calls the node.
     for slot in named_exits:
+        slot['plain_display'] = slot['display']
         slot['display'] += str((egress_suffix or {}).get(hops.egress_family(slot)) or '')
 
     # --- route ids: what each node does with the traffic it is handed -------
@@ -1579,6 +1592,19 @@ def remnawave_model(nodes, options):
             return []
         return list(entry['nodes'])
 
+    def entry_remark(exit_slot, entry, kind):
+        # A relation between two global nodes names its upstream as the
+        # clients know it, by the upstream's own exit ("🇫🇷 EU-6 | by 🇳🇱
+        # EU-7"), unless the inventory labels the chain domain itself or the
+        # upstream publishes no exit of its own.
+        own_exit = (hops.entry_named_as_exit.get((entry['domain'], exit_slot['domain']))
+                    if kind == 'relation' else None)
+        if (own_exit is None or own_exit.get('plain_display') is None
+                or labels.get(entry['domain']) or labels.get(entry['label'])):
+            return _remark(entry, labels)
+        return (labels.get(own_exit['domain']) or labels.get(own_exit['label'])
+                or own_exit['plain_display'])
+
     def through(exit_slot, entry, kind, restriction):
         client_profile = profile_by_key[(exit_slot['scope_kind'], exit_slot['scope'],
                                          entry['protocol'])]
@@ -1592,7 +1618,7 @@ def remnawave_model(nodes, options):
             'remark': _remark(exit_slot, labels) + (
                 '' if kind == 'relation'
                 and (entry['domain'], exit_slot['domain']) in hops.unnamed_entry
-                else separator + _remark(entry, labels)),
+                else separator + entry_remark(exit_slot, entry, kind)),
             'address': entry['domain'],
             'sni': '',
             'vless_route_id': ids[key],
