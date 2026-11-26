@@ -17,3 +17,21 @@ dest_path_full: "{{ dest_path_root }}"
 bash_profile_filename: .bashrc.j2
 bash_profile_newlines_after_commands_count: 1
 bash_profile_marker_legacy: '# {mark}: Bash profile configured by Ansible. Everything between the begin and end markers is managed by Ansible. Do not edit manually.'
+
+# Tools the .bashrc template knows about; each section of the template is
+# rendered only when its tool is declared in the package lists and found on
+# the host. Schema: see roles/detect_shell_tools/defaults/main.yml.
+bash_profile_shell_tools:
+  - { bin: eza, from: binary }
+  - { bin: tree, from: apt }
+  - { bin: fdfind, from: apt, package: fd-find }
+  - { bin: batcat, from: apt, package: bat }
+  - { bin: lazygit, from: binary }
+  - { bin: lazydocker, from: binary }
+  - { bin: lazyjournal, from: binary }
+  - { bin: gron, from: binary }
+  - { bin: fzf, from: binary }
+  - { bin: zoxide, from: binary }
+  # Installed by their own roles, not by the package lists: host probe only
+  - { bin: docker }
+  - { bin: oh-my-posh }

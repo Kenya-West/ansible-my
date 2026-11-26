@@ -42,6 +42,12 @@
   tags:
     - always
 
+- name: Detect tools the bash profile can configure
+  ansible.builtin.include_role:
+    name: detect_shell_tools
+  vars:
+    detect_shell_tools_list: "{{ bash_profile_shell_tools }}"
+
 - name: Create temporary directory
   ansible.builtin.tempfile:
     state: directory
@@ -65,8 +71,10 @@
       - "{{ bash_profile_marker_legacy }}"
     text_from_file_remove_specific_lines_regex:
       - "alias\\sbr(\\s)?="
-    text_from_file_append_lines:
-      - "eval \"$(oh-my-posh init bash --config {{ ohmyposh_themes_dir }}/{{ ohmyposh_theme.bash | default(ohmyposh_theme.default) }}.omp.json)\""
+    text_from_file_append_lines: >-
+      {{ ['eval "$(oh-my-posh init bash --config ' ~ ohmyposh_themes_dir ~ '/'
+          ~ (ohmyposh_theme.bash | default(ohmyposh_theme.default)) ~ '.omp.json)"']
+         if 'oh-my-posh' in shell_tools_available else [] }}
 
 - name: Remove temporary directory
   ansible.builtin.file:

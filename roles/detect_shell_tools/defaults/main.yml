@@ -1,0 +1,20 @@
+---
+# Tools a caller wants to know about. Full schema is:
+# - bin: batcat          # command name probed with `command -v` on the host
+#   from: apt            # Optional. Package list(s) the tool must be declared in:
+#                        #   apt | snap | binary | deb | python, or a list of them.
+#                        #   Omit for tools installed outside these lists (docker,
+#                        #   oh-my-posh): those are only probed on the host.
+#   package: bat         # Optional. Name inside that list when it differs from `bin`
+#                        #   (binary list: the derived bin name, see tasks/main.yml).
+detect_shell_tools_list: []
+
+# User whose PATH the probe runs with -- the owner of the profile being written.
+detect_shell_tools_user: "{{ standard_user }}"
+
+# Appended to the user's PATH for the probe: Ansible runs a non-login shell,
+# which misses /snap/bin and ~/.local/bin that interactive shells get.
+detect_shell_tools_extra_path:
+  - /usr/local/bin
+  - /snap/bin
+  - $HOME/.local/bin

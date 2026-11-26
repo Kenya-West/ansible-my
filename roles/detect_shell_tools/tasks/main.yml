@@ -1,0 +1,82 @@
+---
+# Resolves which of detect_shell_tools_list are both declared in the package
+# lists (packages_list, packages_binary_list, packages_deb_list,
+# packages_python_list) and present on the host, and publishes them as the
+# `shell_tools_available` fact (a list of bin names, merged across calls).
+#
+# The host is probed once for all candidates: a single `command -v` loop.
+
+# Binary list names mirror copy_eget_binaries_from_controller's
+# templates/eget.toml.j2 (bin_name, else file, else repo basename up to the
+# first dot) -- keep the two in sync.
+- name: Collect package names declared in the package lists
+  ansible.builtin.set_fact:
+    detect_shell_tools_declared: >-
+      {%- set install = (packages_list | default({})).install | default({}) -%}
+      {%- set ns = namespace(binary=[]) -%}
+      {%- for pkg in packages_binary_list | default([]) -%}
+      {%-   if pkg.bin_name is defined -%}
+      {%-     set ns.binary = ns.binary + [pkg.bin_name] -%}
+      {%-   elif pkg.file is defined -%}
+      {%-     set ns.binary = ns.binary + [pkg.file] -%}
+      {%-   else -%}
+      {%-     set ns.binary = ns.binary + [(pkg.repo.split('/') | last).split('.')[0]] -%}
+      {%-   endif -%}
+      {%- endfor -%}
+      {{ {
+           'apt': install.apt | default([]),
+           'snap': (install.snap | default([])) + (install.snap_classic | default([])),
+           'binary': ns.binary,
+           'deb': packages_deb_list | default([]),
+           'python': packages_python_list | default([]) | selectattr('tool', 'defined')
+                     | map(attribute='tool') | list,
+         } }}
+
+- name: Pick tools that are declared (or need no declaration)
+  ansible.builtin.set_fact:
+    detect_shell_tools_candidates: >-
+      {%- set ns = namespace(bins=[], hit=false) -%}
+      {%- for tool in detect_shell_tools_list -%}
+      {%-   set sources = [tool.from] | flatten if tool.from is defined else [] -%}
+      {%-   set package = tool.package | default(tool.bin) -%}
+      {%-   set ns.hit = sources | length == 0 -%}
+      {%-   for source in sources -%}
+      {%-     if package in detect_shell_tools_declared[source] | default([]) -%}
+      {%-       set ns.hit = true -%}
+      {%-     endif -%}
+      {%-   endfor -%}
+      {%-   if ns.hit and tool.bin not in ns.bins -%}
+      {%-     set ns.bins = ns.bins + [tool.bin] -%}
+      {%-   endif -%}
+      {%- endfor -%}
+      {{ ns.bins }}
+
+- name: Probe candidate tools on the host in one pass
+  become: true
+  become_user: "{{ detect_shell_tools_user }}"
+  ansible.builtin.command:
+    argv: >-
+      {{ ['sh', '-c',
+          'PATH="$PATH:' ~ (detect_shell_tools_extra_path | join(':')) ~ '"; '
+          ~ 'for b in "$@"; do command -v "$b" >/dev/null 2>&1 && printf "%s\n" "$b"; done; exit 0',
+          'sh'] + detect_shell_tools_candidates }}
+  register: detect_shell_tools_probe
+  changed_when: false
+  check_mode: false
+  when: detect_shell_tools_candidates | length > 0
+
+- name: Publish available tools
+  ansible.builtin.set_fact:
+    shell_tools_available: >-
+      {{ (shell_tools_available | default([]))
+         | union(detect_shell_tools_probe.stdout_lines | default([])
+                 | select('in', detect_shell_tools_candidates) | list) }}
+
+- name: Show tool detection result
+  ansible.builtin.debug:
+    msg:
+      available: "{{ detect_shell_tools_candidates | select('in', shell_tools_available) | list }}"
+      declared_but_missing: "{{ detect_shell_tools_candidates | reject('in', shell_tools_available) | list }}"
+      not_declared: >-
+        {{ detect_shell_tools_list | map(attribute='bin')
+           | reject('in', detect_shell_tools_candidates) | unique | list }}

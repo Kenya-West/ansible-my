@@ -1,36 +1,67 @@
-{% raw %}
+{# Sections below render only for tools that are declared in the package lists
+   and found on the host -- see bash_profile_shell_tools in defaults/main.yml. #}
+{% set has = shell_tools_available | default([]) %}
 export LANG=en_US.UTF-8
 
+{% if 'eza' in has %}
 alias ls='eza --icons'
+{% endif %}
 alias l='ls -l'
 alias la='ls -a'
+{% if 'eza' in has %}
 alias lt='ls --tree'
+{% elif 'tree' in has %}
+alias lt='tree'
+{% endif %}
+{% if 'docker' in has %}
 
-alias dps='docker ps --format \"{{.ID}}\\t{{.Status}}\\t{{.Names}}\"'
+{% raw %}alias dps='docker ps --format \"{{.ID}}\\t{{.Status}}\\t{{.Names}}\"'{% endraw +%}
 alias dc='docker compose'
+{% endif %}
+{% if 'fdfind' in has %}
 
 alias fd=fdfind
+{% endif %}
+{% if 'lazygit' in has or 'lazydocker' in has or 'lazyjournal' in has %}
 
+{% endif %}
+{% if 'lazygit' in has %}
 alias lg=lazygit
+{% endif %}
+{% if 'lazydocker' in has %}
 alias ld=lazydocker
+{% endif %}
+{% if 'lazyjournal' in has %}
 alias lj=lazyjournal
+{% endif %}
+{% if 'batcat' in has %}
 
 alias bat=batcat
 alias cat='bat --paging=never'
+{% endif %}
+{% if 'gron' in has %}
 
 alias norg='gron --ungron'
 alias ungron='gron --ungron'
+{% endif %}
+{% if 'fzf' in has %}
 
 # Set up fzf key bindings and fuzzy completion
 eval "$(fzf --bash)"
 export FZF_DEFAULT_OPTS='--no-height --no-reverse'
+{% if 'tree' in has %}
 export FZF_ALT_C_OPTS="--preview 'tree -C {} | head -200'"
+{% elif 'eza' in has %}
+export FZF_ALT_C_OPTS="--preview 'eza --tree --color=always {} | head -200'"
+{% endif %}
 export FZF_CTRL_R_OPTS="--preview 'echo {}' --preview-window down:3:hidden:wrap --bind '?:toggle-preview'"
 # Using highlight (http://www.andre-simon.de/doku/highlight/en/highlight.html)
 export FZF_CTRL_T_OPTS="--preview '(highlight -O ansi -l {} 2> /dev/null || cat {} || tree -C {}) 2> /dev/null | head -200'"
+{% endif %}
+{% if 'zoxide' in has %}
 
 eval "$(zoxide init bash)"
-{% endraw %}
+{% endif %}
 
 # --- Configurable newlines between command output and prompt ---
 # Set how many blank lines to print before each new prompt (0 = none)

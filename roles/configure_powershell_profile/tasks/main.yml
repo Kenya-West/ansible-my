@@ -53,6 +53,12 @@
     executable: "{{ powershell_path.stdout }}"
   register: powershell_profile
   failed_when: (powershell_profile.rc != 0) or (powershell_profile.stdout == "")
+- name: Detect tools the PowerShell profile can configure
+  ansible.builtin.include_role:
+    name: detect_shell_tools
+  vars:
+    detect_shell_tools_list: "{{ powershell_profile_shell_tools }}"
+
 - name: Create temporary directory
   ansible.builtin.tempfile:
     state: directory
