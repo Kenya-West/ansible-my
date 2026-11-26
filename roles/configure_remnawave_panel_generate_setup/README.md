@@ -734,6 +734,7 @@ Node side, in `group_vars/vpn_caddy/remna.yaml` or a node's host_vars:
 | `vpn_server_remnawave_hosts_labels` | `{}` | Display names keyed by domain label, overriding the generated ones |
 | `vpn_server_remnawave_hosts_remark_chain_separator` | `' \| by '` | Joins the two names of a chain host's remark |
 | `vpn_server_remnawave_hosts_remark_exclusive_format` | `'{name} · {profile}'` | Remark of an exclusive profile's exit |
+| `vpn_server_remnawave_hosts_order` | direct, hops, global chains, country chains | Order the hosts are shown in the panel, see [Host order](#host-order) |
 | `vpn_server_remnawave_hosts_chain_bind_nodes` | `entry` | Which nodes a chain host binds to: `entry`, `exit`, `both`, `none` |
 | `vpn_server_remnawave_final_mask` | both sides off | Generated ClientHello fragmentation for hosts and chain outbounds, see below |
 
@@ -789,6 +790,34 @@ vpn_server_remnawave_hosts_labels:
   net-europe-1: "🇩🇪 EU-1"
   chain-russia-1: "RU-1"
 ```
+
+### Host order
+
+The hosts are handed to `kenyawest.remnawave.hosts` sorted, and it puts them
+in the panel in that order. Each host goes to the first group of
+`vpn_server_remnawave_hosts_order.groups` it matches, the ones matching none
+come last; within a group they are sorted by remark without emoji
+(`🇩🇪 EU-1 | by 🇷🇺 RU-1` as `EU-1 | by RU-1`), numbers by value unless
+`natural: false`. The default:
+
+```yaml
+vpn_server_remnawave_hosts_order:
+  enabled: true                 # false keeps the order the model builds
+  natural: true                 # EU-2 before EU-10
+  groups:
+    - via: direct               # 🇩🇪 EU-1
+    - via: relation             # hops: 🇫🇷 EU-2 | by 🇳🇱 EU-3
+    - via: [chain, relation]    # both ends global
+      scopes_all: [global]
+    - via: [chain, relation]    # 🇩🇪 EU-1 | by 🇷🇺 RU-1
+      scopes_any: [location]
+                                # anything else (exclusive chains) last
+```
+
+`via` is `direct`, `relation` (a hop published from `remna_node_hops`) or
+`chain` (an automatic exit-by-entry pair). `scopes_all` and `scopes_any` match
+the access scope kinds of the host's ends (`global`, `location`, `exclusive`):
+all of them, or at least one. A group may also carry a `name`, for reading.
 
 ### Chains and route ids
 

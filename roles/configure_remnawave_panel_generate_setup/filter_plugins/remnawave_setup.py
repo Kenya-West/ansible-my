@@ -1629,6 +1629,8 @@ def remnawave_model(nodes, options):
             'internal_squads': dict(restriction, squads=list(restriction['squads'])),
             'exit': exit_slot['domain'],
             'entry': entry['domain'],
+            # The access scope kinds of both ends, exit first, for ordering.
+            'scope_kinds': [exit_slot['scope_kind'], entry['scope_kind']],
             'paths': path_list(entry, (exit_slot, None)),
         }
 
@@ -1651,6 +1653,7 @@ def remnawave_model(nodes, options):
                                 else restriction_of(exit_slot, 'Direct hosts')),
             'exit': exit_slot['domain'],
             'entry': None,
+            'scope_kinds': [exit_slot['scope_kind']],
             'paths': path_list(exit_slot, None),
         })
 
@@ -1714,6 +1717,96 @@ def remnawave_model(nodes, options):
         'relations': hops.relations,
         'warnings': warnings,
     }
+
+
+# Emoji and the invisible characters that glue them together: flags (regional
+# indicators), pictographs, dingbats, variation selectors, the zero-width
+# joiner, the keycap mark and tag characters (subdivision flags).
+_EMOJI = re.compile(
+    '[\U0001F1E6-\U0001F1FF\U0001F000-\U0001FAFF\u2600-\u27BF\u2B00-\u2BFF'
+    '\uFE0E\uFE0F\u200D\u20E3\U000E0020-\U000E007F]')
+
+_HOST_ORDER_KEYS = ('name', 'via', 'scopes_all', 'scopes_any')
+_HOST_VIAS = ('direct', 'chain', 'relation')
+_SCOPE_KINDS = ('global', 'location', 'exclusive')
+
+
+def _host_order_group(group, position):
+    """Check one group of vpn_server_remnawave_hosts_order and read it."""
+    if not isinstance(group, dict):
+        raise AnsibleFilterError('vpn_server_remnawave_hosts_order.groups[%d] must be a '
+                                 'mapping, got %r' % (position, group))
+    unknown = sorted(set(group) - set(_HOST_ORDER_KEYS))
+    if unknown:
+        raise AnsibleFilterError('vpn_server_remnawave_hosts_order.groups[%d] has unknown '
+                                 'keys %s; it takes %s' % (position, ', '.join(unknown),
+                                                           ', '.join(_HOST_ORDER_KEYS)))
+    out = {}
+    for key, allowed in (('via', _HOST_VIAS), ('scopes_all', _SCOPE_KINDS),
+                         ('scopes_any', _SCOPE_KINDS)):
+        if group.get(key) in (None, '', []):
+            continue
+        values = [str(v) for v in _as_list(group[key])]
+        wrong = sorted(set(values) - set(allowed))
+        if wrong:
+            raise AnsibleFilterError('vpn_server_remnawave_hosts_order.groups[%d].%s takes %s, '
+                                     'got %s' % (position, key, ', '.join(allowed),
+                                                 ', '.join(wrong)))
+        out[key] = set(values)
+    return out
+
+
+def _host_in_group(host, group):
+    via = 'direct' if host.get('kind') == 'direct' else str(host.get('via') or 'chain')
+    kinds = set(host.get('scope_kinds') or [])
+    return (('via' not in group or via in group['via'])
+            and ('scopes_all' not in group or (kinds and kinds <= group['scopes_all']))
+            and ('scopes_any' not in group or bool(kinds & group['scopes_any'])))
+
+
+def remnawave_host_sort_name(remark, natural=True):
+    """The key a host is sorted by within its group: its remark without emoji
+    ("🇩🇪 EU-1 | by 🇷🇺 RU-1" -> "EU-1 | by RU-1"), compared case-insensitively
+    and, when ``natural``, with numbers by value (EU-2 before EU-10)."""
+    plain = ' '.join(_EMOJI.sub('', str(remark)).split()).casefold()
+    if not natural:
+        return (plain,)
+    # Splitting on a capturing group alternates text and digits, always starting
+    # with text, so two keys compare str to str and int to int.
+    return tuple(int(part) if i % 2 else part
+                 for i, part in enumerate(re.split(r'(\d+)', plain)))
+
+
+def remnawave_sort_hosts(hosts, order=None):
+    """The model's hosts in the order they are shown in the panel.
+
+    ``order`` is vpn_server_remnawave_hosts_order: ``groups``, a list of
+    selectors, each host going to the first it matches and the ones matching
+    none last; within a group hosts are sorted by remnawave_host_sort_name.
+    A selector takes ``via`` (direct, chain, relation), ``scopes_all`` (every
+    end of the host has one of these access scope kinds) and ``scopes_any``
+    (at least one end has); an empty selector matches every host.
+    ``enabled: false`` keeps the model's own order.
+    """
+    order = order or {}
+    if not isinstance(order, dict):
+        raise AnsibleFilterError('vpn_server_remnawave_hosts_order must be a mapping, got %r'
+                                 % (order,))
+    unknown = sorted(set(order) - {'enabled', 'natural', 'groups'})
+    if unknown:
+        raise AnsibleFilterError('vpn_server_remnawave_hosts_order has unknown keys %s; it '
+                                 'takes enabled, natural, groups' % ', '.join(unknown))
+    hosts = list(hosts or [])
+    if 'enabled' in order and not _as_bool(order['enabled']):
+        return hosts
+    natural = _as_bool(order['natural']) if 'natural' in order else True
+    groups = [_host_order_group(g, i) for i, g in enumerate(order.get('groups') or [])]
+
+    def key(host):
+        rank = next((i for i, g in enumerate(groups) if _host_in_group(host, g)), len(groups))
+        return (rank, remnawave_host_sort_name(host.get('remark', ''), natural),
+                str(host.get('remark', '')))
+    return sorted(hosts, key=key)
 
 
 def remnawave_select_tagged(entities, tags, tagged=True):
@@ -2394,6 +2487,7 @@ class FilterModule(object):
             'remnawave_dangling': remnawave_dangling,
             'remnawave_expand': remnawave_expand,
             'remnawave_select_tagged': remnawave_select_tagged,
+            'remnawave_sort_hosts': remnawave_sort_hosts,
             'remnawave_select_profiles_kept': remnawave_select_profiles_kept,
             'remnawave_verify': remnawave_verify,
         }

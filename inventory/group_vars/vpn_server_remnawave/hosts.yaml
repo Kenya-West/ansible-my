@@ -96,6 +96,32 @@ vpn_server_remnawave_hosts_remark_exclusive_format: '{name} · {profile}'
 vpn_server_remnawave_hosts_remark_egress_suffix:
   ipv6: ' (IPv6)'
 
+# The order the generated hosts are shown in. Each host goes to the first
+# group it matches, the ones matching none come last, and within a group the
+# hosts are sorted by remark without emoji ("🇩🇪 EU-1 | by 🇷🇺 RU-1" is sorted
+# as "EU-1 | by RU-1"), case-insensitively. A group takes:
+#   via:        direct, relation (a hop published from remna_node_hops) or
+#               chain (an automatic exit-by-entry pair); one or a list
+#   scopes_all: every end of the host has one of these access scope kinds
+#   scopes_any: at least one end has one of them
+# (scope kinds: global, location - a censorship geo such as RU -, exclusive).
+# natural: true compares numbers by value (EU-2 before EU-10); false sorts
+# them as text. enabled: false keeps the order the model builds them in.
+vpn_server_remnawave_hosts_order:
+  enabled: true
+  natural: true
+  groups:
+    - name: direct
+      via: direct
+    - name: hops (IPv4-to-IPv4, IPv4-to-IPv6)
+      via: relation
+    - name: global chains
+      via: [chain, relation]
+      scopes_all: [global]
+    - name: chains through or to a country
+      via: [chain, relation]
+      scopes_any: [location]
+
 # ---------------------------------------------------------------------------
 # Chains
 # ---------------------------------------------------------------------------

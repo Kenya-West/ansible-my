@@ -1176,6 +1176,83 @@ class LegacySnapshotTests(unittest.TestCase):
         self.assertEqual(after['hop_outbounds'], [])
 
 
+def default_host_order():
+    return yaml.safe_load((ROLE / 'defaults/main.yml').read_text())['vpn_server_remnawave_hosts_order']
+
+
+def order_host(remark, via, *kinds):
+    if via == 'direct':
+        return {'kind': 'direct', 'remark': remark, 'scope_kinds': list(kinds)}
+    return {'kind': 'chain', 'via': via, 'remark': remark, 'scope_kinds': list(kinds)}
+
+
+class HostOrderTests(unittest.TestCase):
+    HOSTS = [
+        order_host('🇨🇿 EU-1 · Xenus-team | by 🇨🇿 EU-2 · Xenus-team', 'chain', 'exclusive', 'exclusive'),
+        order_host('🇰🇿 AS-1 | by 🇷🇺 RU-1', 'chain', 'global', 'location'),
+        order_host('🇩🇪 EU-10 | by 🇳🇱 EU-3', 'chain', 'global', 'global'),
+        order_host('🇫🇷 EU-2 | by 🇳🇱 EU-3 (IPv6)', 'relation', 'global', 'global'),
+        order_host('🇷🇺 RU-1 | by 🇩🇪 EU-1', 'chain', 'location', 'global'),
+        order_host('🇩🇪 EU-10', 'direct', 'global'),
+        order_host('🇩🇪 EU-2 | by 🇳🇱 EU-3', 'chain', 'global', 'global'),
+        order_host('🇳🇱 EU-3 (IPv6)', 'direct', 'global'),
+        order_host('🇩🇪 EU-2', 'direct', 'global'),
+        order_host('🇷🇺 RU-1', 'direct', 'location'),
+    ]
+
+    def remarks(self, order):
+        return [h['remark'] for h in setup.remnawave_sort_hosts(self.HOSTS, order)]
+
+    def test_default_order_groups_then_sorts_without_emoji(self):
+        self.assertEqual(self.remarks(default_host_order()), [
+            '🇩🇪 EU-2', '🇳🇱 EU-3 (IPv6)', '🇩🇪 EU-10', '🇷🇺 RU-1',
+            '🇫🇷 EU-2 | by 🇳🇱 EU-3 (IPv6)',
+            '🇩🇪 EU-2 | by 🇳🇱 EU-3', '🇩🇪 EU-10 | by 🇳🇱 EU-3',
+            '🇰🇿 AS-1 | by 🇷🇺 RU-1', '🇷🇺 RU-1 | by 🇩🇪 EU-1',
+            '🇨🇿 EU-1 · Xenus-team | by 🇨🇿 EU-2 · Xenus-team',
+        ])
+
+    def test_sort_name_drops_emoji_and_compares_numbers_by_value(self):
+        self.assertEqual(setup.remnawave_host_sort_name('🇩🇪 EU-1 | by 🇷🇺 RU-1', False),
+                         ('eu-1 | by ru-1',))
+        self.assertLess(setup.remnawave_host_sort_name('EU-2'), setup.remnawave_host_sort_name('EU-10'))
+        self.assertGreater(setup.remnawave_host_sort_name('EU-2', False),
+                           setup.remnawave_host_sort_name('EU-10', False))
+
+    def test_policy_is_configurable(self):
+        # Country chains first, then everything else; numbers as text.
+        order = {'natural': 'False', 'groups': [{'via': 'chain', 'scopes_any': 'location'}]}
+        self.assertEqual(self.remarks(order)[:5], [
+            '🇰🇿 AS-1 | by 🇷🇺 RU-1', '🇷🇺 RU-1 | by 🇩🇪 EU-1',
+            '🇨🇿 EU-1 · Xenus-team | by 🇨🇿 EU-2 · Xenus-team', '🇩🇪 EU-10', '🇩🇪 EU-10 | by 🇳🇱 EU-3',
+        ])
+        # No groups: one alphabetical list.
+        self.assertEqual(self.remarks({})[:3], [
+            '🇰🇿 AS-1 | by 🇷🇺 RU-1', '🇨🇿 EU-1 · Xenus-team | by 🇨🇿 EU-2 · Xenus-team', '🇩🇪 EU-2',
+        ])
+        self.assertEqual(self.remarks({'enabled': False, 'groups': []}),
+                         [h['remark'] for h in self.HOSTS])
+
+    def test_bad_policy_is_refused(self):
+        for order in ({'groups': [{'via': 'hop'}]}, {'groups': [{'scope': 'global'}]},
+                      {'groups': [{'scopes_all': ['country']}]}, {'sort': True}, {'groups': ['direct']}):
+            with self.subTest(order=order):
+                with self.assertRaises(AnsibleFilterError):
+                    setup.remnawave_sort_hosts(self.HOSTS, order)
+
+    def test_model_hosts_carry_the_scope_kinds_of_their_ends(self):
+        items, opts = hop_scenario()
+        model = setup.remnawave_model(items, opts)
+        kinds = dict((h['remark'], h['scope_kinds']) for h in model['hosts'])
+        self.assertEqual(kinds['🇳🇱 EU-1'], ['global'])
+        self.assertEqual(kinds['🇳🇱 EU-1 | by 🇷🇺 RU-1'], ['global', 'location'])
+        self.assertEqual(kinds['🇷🇺 RU-1 | by 🇳🇱 EU-1'], ['location', 'global'])
+        ordered = setup.remnawave_sort_hosts(model['hosts'], default_host_order())
+        self.assertEqual(sorted(h['remark'] for h in ordered), sorted(kinds))
+        self.assertEqual(ordered[0]['kind'], 'direct')
+        self.assertEqual(ordered[-1]['remark'], '🇷🇺 RU-2 | by 🇳🇱 EU-1')
+
+
 class RouteUuidTests(unittest.TestCase):
     def test_the_route_goes_into_the_third_group(self):
         self.assertEqual(setup.remnawave_route_uuid(SERVICE, 405), 'aaaaaaaa-bbbb-0195-8ddd-eeeeeeeeeeee')
