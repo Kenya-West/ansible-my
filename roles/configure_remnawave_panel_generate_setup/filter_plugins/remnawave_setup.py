@@ -298,39 +298,54 @@ _KIND_ORDER = {'global': 0, 'location': 1, 'exclusive': 2}
 _SELECTOR_KEYS = ('kind', 'geo', 'scope', 'protocol', 'profile')
 
 # --- tiers ------------------------------------------------------------------
-# Tiers are ordered (vpn_tiers), the last one is the ultimate tier: it reaches
-# every node. A node allows tiers (each allowed tier takes every tier above it
-# along) and denies tiers (exactly those, and a deny wins); the ultimate tier
-# is always in. The set of tiers a node ends up with chooses the inbound it
-# activates, and an internal squad per tier holds the inbounds of every set
-# containing its tier, so a higher tier reaches what every lower one does.
+# Every tier (vpn_tiers) has a level, an integer: a tier covers itself and
+# every tier of a lower level, so its users reach every node those tiers
+# reach. Tiers may share a level; they then cover the same lower tiers but not
+# each other. No tier is special: the strongest simply covers everything below.
+#
+# A node admits tiers - by name (allow) or by level (min_level, max_level) -
+# and is then reached by every tier covering an admitted one, less the tiers
+# it denies (exactly those, a deny wins). The set of tiers reaching a node
+# chooses the inbound it activates, and an internal squad per tier holds the
+# inbounds of every set containing its tier.
 _TIER_NAME = re.compile(r'^[a-z0-9]{1,31}$')
 _SQUAD_NAME = re.compile(r'^[A-Za-z0-9_\s-]{2,30}$')
-_TIER_KEYS = ('name', 'title', 'description')
-_NODE_TIER_KEYS = ('allow', 'deny')
+_TIER_KEYS = ('name', 'level', 'title', 'description')
+_NODE_TIER_KEYS = ('allow', 'deny', 'min_level', 'max_level')
+
+
+def _tier_level(value, where):
+    """A level: a positive integer, which may arrive templated as a string."""
+    if isinstance(value, bool) or value is None or not re.match(r'^\s*\d+\s*$', str(value)):
+        raise AnsibleFilterError('%s must be a positive integer, got %r' % (where, value))
+    level = int(str(value).strip())
+    if level < 1:
+        raise AnsibleFilterError('%s must be a positive integer, got %r' % (where, value))
+    return level
 
 
 def _tiers_of(options):
     """The tier settings of a model run, or None when tiers are off.
 
-    ``options['tiers']`` is the ordered vpn_tiers list ({name, title,
-    description}); ``tiers_squad_name`` formats a tier's internal squad name
-    ({name}, {title}); ``tiers_profiles`` selects the config profiles whose
-    inbounds the tier squads are granted; ``tiers_inbound_suffix`` names the
-    inbounds of a tier set ({tiers}).
+    ``options['tiers']`` is the vpn_tiers list ({name, level, title,
+    description}, level required); ``tiers_squad_name`` formats a tier's
+    internal squad name ({name}, {title}); ``tiers_profiles`` selects the
+    config profiles whose inbounds the global line's squads are granted;
+    ``tiers_inbound_suffix`` names the inbounds of a tier set ({tiers}).
+
+    ``names`` come in the canonical order - by level, then as declared - in
+    which tier sets and their tags list them.
     """
     raw = _plain(options.get('tiers') or [])
     if not raw:
         return None
     if not isinstance(raw, list):
-        raise AnsibleFilterError('vpn_tiers must be a list of {name, title, description}, got %r'
-                                 % (raw,))
-    names, titles = [], {}
+        raise AnsibleFilterError('vpn_tiers must be a list of {name, level, title, description}, '
+                                 'got %r' % (raw,))
+    declared, titles, levels = [], {}, {}
     for item in raw:
-        if isinstance(item, str):
-            item = {'name': item}
         if not isinstance(item, dict) or not item.get('name'):
-            raise AnsibleFilterError('Every vpn_tiers item needs a name, got %r' % (item,))
+            raise AnsibleFilterError('Every vpn_tiers item needs a name and a level, got %r' % (item,))
         unknown = sorted(set(item) - set(_TIER_KEYS))
         if unknown:
             raise AnsibleFilterError('vpn_tiers item %s has unknown keys %s; it takes %s'
@@ -339,10 +354,14 @@ def _tiers_of(options):
         if not _TIER_NAME.match(name):
             raise AnsibleFilterError('Tier name %r must be 1 to 31 lowercase letters and digits: it '
                                      'is part of inbound tags and of the TIER:<NAME> squad tag' % name)
-        if name in names:
+        if name in declared:
             raise AnsibleFilterError('Tier %s is declared twice in vpn_tiers' % name)
-        names.append(name)
+        if 'level' not in item:
+            raise AnsibleFilterError('vpn_tiers item %s has no level; every tier needs one' % name)
+        levels[name] = _tier_level(item['level'], 'The level of tier %s' % name)
+        declared.append(name)
         titles[name] = str(item.get('title') or name.capitalize())
+    names = sorted(declared, key=lambda n: (levels[n], declared.index(n)))
     name_format = str(options.get('tiers_squad_name') or '{title}')
     squads = dict((name, _tier_squad_name(name_format, 'vpn_server_remnawave_tiers_squad_name',
                                           name=name, title=titles[name]))
@@ -365,7 +384,7 @@ def _tiers_of(options):
     return {
         'names': names,
         'rank': dict((n, i) for i, n in enumerate(names)),
-        'ultimate': names[-1],
+        'levels': levels,
         'titles': titles,
         'squads': squads,
         'suffix': suffix,
@@ -373,6 +392,13 @@ def _tiers_of(options):
         'reverse': _as_bool(options.get('tiers_reverse', True)),
         'reverse_format': reverse_format,
     }
+
+
+def _tiers_covering(tier, tiers):
+    """The tiers reaching what ``tier`` reaches: itself and every tier of a
+    higher level, in canonical order."""
+    level = tiers['levels'][tier]
+    return tuple(t for t in tiers['names'] if t == tier or tiers['levels'][t] > level)
 
 
 def _tier_squad_name(name_format, variable, **values):
@@ -395,7 +421,8 @@ def _tier_squad_name(name_format, variable, **values):
 
 
 def _tier_lines(tiers, profiles):
-    """The lines of tier squads: the global line (Basic, ..., Ultra) over
+    """The lines of tier squads, every squad with its tier's level: the
+    global line (Basic, ..., Ultra) over
     the profiles vpn_server_remnawave_tiers_profiles picks, and with reverse
     tiers on, one line per location some node of the panel is in (Basic-
     Reverse-RU, ...) over that location's profiles. A location comes from
@@ -406,7 +433,8 @@ def _tier_lines(tiers, profiles):
     (TIER:BASIC, TIER:BASIC:REVERSE_RU) is how the role finds it again."""
     out = []
     for tier in tiers['names']:
-        out.append({'squad': tiers['squads'][tier], 'tier': tier, 'line': 'global',
+        out.append({'squad': tiers['squads'][tier], 'tier': tier, 'level': tiers['levels'][tier],
+                    'line': 'global',
                     'code': '', 'geo': '', 'tag': remnawave_tier_tag(tier),
                     'selector': tiers['profiles']})
     if tiers['reverse']:
@@ -421,7 +449,8 @@ def _tier_lines(tiers, profiles):
                                               'vpn_server_remnawave_tiers_reverse_squad_name',
                                               name=tier, title=tiers['titles'][tier],
                                               code=code, geo=geo),
-                    'tier': tier, 'line': 'reverse', 'code': code, 'geo': geo,
+                    'tier': tier, 'level': tiers['levels'][tier], 'line': 'reverse',
+                    'code': code, 'geo': geo,
                     'tag': remnawave_tier_tag(tier, 'REVERSE_' + code),
                     'selector': {'kind': 'location', 'scope': code}})
     names = [s['squad'] for s in out]
@@ -438,15 +467,21 @@ def _tier_lines(tiers, profiles):
 
 
 def _tier_set_of(node, tiers):
-    """The tiers a node is reachable by, as a tuple in tier order."""
+    """The tiers a node is reached by, as a tuple in canonical order.
+
+    Admitted are the tiers ``allow`` names and those whose level is within
+    ``min_level`` and ``max_level`` (both included); a node admitting nothing
+    in particular admits every tier. Every tier covering an admitted one
+    reaches the node, less the tiers ``deny`` names.
+    """
     raw = node.get('tiers') or {}
     if not isinstance(raw, dict):
-        raise AnsibleFilterError('vpn_node_tiers of %s must be a mapping of allow and deny, got %r'
-                                 % (node['name'], raw))
+        raise AnsibleFilterError('vpn_node_tiers of %s must be a mapping of allow, deny, min_level '
+                                 'and max_level, got %r' % (node['name'], raw))
     unknown = sorted(set(raw) - set(_NODE_TIER_KEYS))
     if unknown:
-        raise AnsibleFilterError('vpn_node_tiers of %s has unknown keys %s; it takes allow, deny'
-                                 % (node['name'], ', '.join(unknown)))
+        raise AnsibleFilterError('vpn_node_tiers of %s has unknown keys %s; it takes %s'
+                                 % (node['name'], ', '.join(unknown), ', '.join(_NODE_TIER_KEYS)))
     allow = [str(t) for t in _as_list(raw.get('allow'))]
     deny = [str(t) for t in _as_list(raw.get('deny'))]
     wrong = sorted(set(allow + deny) - set(tiers['names']))
@@ -454,30 +489,35 @@ def _tier_set_of(node, tiers):
         raise AnsibleFilterError('vpn_node_tiers of %s names tiers %s, which vpn_tiers does not '
                                  'declare (%s)' % (node['name'], ', '.join(wrong),
                                                    ', '.join(tiers['names'])))
-    if tiers['ultimate'] in deny:
-        raise AnsibleFilterError('vpn_node_tiers of %s denies %s, the ultimate tier, which reaches '
-                                 'every node' % (node['name'], tiers['ultimate']))
-    # Allowing a tier allows every tier above it; a node allowing nothing in
-    # particular is for every tier (only the ultimate one: allow it alone).
-    lowest = min([tiers['rank'][t] for t in allow] or [0])
-    chosen = [t for t in tiers['names'][lowest:] if t not in deny]
-    if tiers['ultimate'] not in chosen:
-        chosen.append(tiers['ultimate'])
-    return tuple(chosen)
+    bounds = {}
+    for key in ('min_level', 'max_level'):
+        if raw.get(key) not in (None, ''):
+            bounds[key] = _tier_level(raw[key], 'vpn_node_tiers.%s of %s' % (key, node['name']))
+    admitted = set(allow)
+    if bounds:
+        low, high = bounds.get('min_level', 0), bounds.get('max_level', float('inf'))
+        admitted |= set(t for t in tiers['names'] if low <= tiers['levels'][t] <= high)
+    elif not allow:
+        admitted = set(tiers['names'])
+    reached = set(t for a in admitted for t in _tiers_covering(a, tiers)) - set(deny)
+    if not reached:
+        raise AnsibleFilterError('vpn_node_tiers of %s leaves no tier reaching the node (%r); a '
+                                 'node no tier reaches is for no one' % (node['name'], raw))
+    return tuple(t for t in tiers['names'] if t in reached)
 
 
 def _tier_key(tier_set, tiers):
     """The inbound tag suffix of a tier set: '' for every tier (the tag the
-    inbound had before tiers), TIER_<X> for X and every tier above it, else
-    every tier of the set: TIER_BASIC_PLUS_ULTRA. Tier names have no
-    underscore, so one name always means "from", several always the list."""
+    inbound had before tiers), TIER_<X> for X and every tier covering it,
+    else ONLY and every tier of the set: TIER_ONLY_PRO (pro, its coverers
+    denied), TIER_ONLY_BASIC_PLUS_ULTRA. Tier names have no underscore, so
+    one name always means "X and up", ONLY and the names the exact set; and
+    no two tiers are covered by the same set of tiers."""
     if not tiers or tuple(tier_set) == tuple(tiers['names']):
         return ''
-    lowest = tiers['rank'][tier_set[0]]
-    if tuple(tier_set) == tuple(tiers['names'][lowest:]):
-        part = tier_set[0]
-    else:
-        part = '_'.join(tier_set)
+    part = next((t for t in tier_set if _tiers_covering(t, tiers) == tuple(tier_set)), None)
+    if part is None:
+        part = '_'.join(('only',) + tuple(tier_set))
     return tiers['suffix'].format(tiers=part.upper())
 
 

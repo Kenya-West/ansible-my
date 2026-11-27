@@ -94,10 +94,10 @@ vpn_server_remnawave_config_profiles_protected:
 vpn_server_remnawave_internal_squads_inbounds: []
 
 # --- tiers ------------------------------------------------------------------
-# The ordered tiers (normally vpn_tiers of group_vars/all, as {name, title,
-# description}); the last is the ultimate tier, reaching every node. Empty
+# The tiers (normally vpn_tiers of group_vars/all, as {name, title,
+# level, description}); a tier covers every tier of a lower level. Empty
 # turns tiers off: every node is for everyone and no tier squad is made.
-# A node's own tiers are vpn_node_tiers ({allow, deny}) over
+# A node's own tiers are vpn_node_tiers ({allow, min_level, max_level, deny}) over
 # vpn_node_tiers_defaults, read from the node's hostvars.
 vpn_server_remnawave_tiers: []
 # The internal squad of a tier: {name} and {title} of the tier. 2 to 30
@@ -115,8 +115,8 @@ vpn_server_remnawave_tiers_profiles:
 vpn_server_remnawave_tiers_reverse: true
 vpn_server_remnawave_tiers_reverse_squad_name: '{title}-Reverse-{code}'
 # The inbound tag suffix of a tier set other than every tier: {tiers} is the
-# lowest tier of a range (VLESS_TCP_REALITY_TIER_PRO: pro and up) or every
-# tier of a set with a gap (..._TIER_BASIC_PLUS_ULTRA). Never change it while
+# tier with every tier covering it (VLESS_TCP_REALITY_TIER_PRO: pro and up)
+# or ONLY and every tier of another set (..._TIER_ONLY_PRO). Never change it while
 # nodes use such inbounds: the panel deletes a renamed inbound from every squad.
 vpn_server_remnawave_tiers_inbound_suffix: 'TIER_{tiers}'
 # What to do with the role's tier squads (primary tags and a TIER:<NAME> tag)

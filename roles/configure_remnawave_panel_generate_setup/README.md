@@ -329,31 +329,45 @@ them, in `group_vars/all/0_defaults/tiers.yaml` - nothing there is about
 Remnawave, so a bot selling them reads the same list:
 
 ```yaml
-vpn_tiers:                  # lowest first; the last one is the ultimate tier
-  - {name: basic, title: Basic}
-  - {name: plus,  title: Plus}
-  - {name: pro,   title: Pro}
-  - {name: ultra, title: Ultra}
+vpn_tiers:                  # every tier needs a level; list order is free
+  - {name: basic, level: 11, title: Basic}
+  - {name: plus,  level: 12, title: Plus}
+  - {name: pro,   level: 13, title: Pro}
+  - {name: ultra, level: 14, title: Ultra}
 vpn_node_tiers_defaults:    # what a node not saying otherwise is for
-  allow: [basic]
+  allow: []                 # nothing in particular: every tier
   deny: []
 ```
 
-A node says which tiers it is for in its host_vars, `vpn_node_tiers`, whose
-lists replace the defaults':
+A tier's `level` is how strong it is: a tier **covers** itself and every tier
+of a lower level, and reaches every node they reach - `15` covers `14`, `13`
+... `1`. The named tiers start at `11`, leaving `10` and below for tiers to
+come; they count like any other. Tiers may share a level, for tiers of their
+own purpose (a matrix: `plus` and `gaming` both at 12): they cover the same
+lower tiers, but not each other, and both are covered by every stronger
+tier. No tier is special - Ultra covers the others only for being the
+highest. The exclusive config profiles are no tier's.
 
-| `vpn_node_tiers` | Tiers |
+A node says which tiers it is for in its host_vars, `vpn_node_tiers`, whose
+keys replace the defaults'. It **admits** tiers - by name (`allow`), by level
+(`min_level`: this level and above, `max_level`: up to it, both included) -
+and is reached by every tier covering an admitted one, less the tiers `deny`
+names (exactly those, whatever the rest says). Admitting nothing in
+particular admits every tier.
+
+| `vpn_node_tiers` | Reached by |
 | --- | --- |
 | (none) | basic, plus, pro, ultra |
-| `{allow: [pro]}` | pro, ultra |
+| `{allow: [pro]}` or `{min_level: 13}` | pro, ultra |
 | `{deny: [basic, plus]}` | pro, ultra |
+| `{max_level: 12}` | basic, plus, pro, ultra (pro and ultra cover what it admits) |
 | `{allow: [ultra]}` | ultra |
 | `{deny: [pro]}` | basic, plus, ultra |
+| `{allow: [pro], deny: [ultra]}` | pro |
+| `{allow: [gaming]}`, gaming at 12 | gaming, pro, ultra - not plus, of the same level |
 
-Allowing a tier allows every tier above it, since a higher tier reaches what
-a lower one does; a deny takes out exactly the tiers it names and wins over
-allow. The ultimate tier reaches every node: denying it is refused. Nodes
-behind one domain must be for the same tiers.
+A node no tier reaches is refused. Nodes behind one domain must be reached by
+the same tiers.
 
 In the panel (`group_vars/vpn_server_remnawave/tiers.yaml`):
 
@@ -361,23 +375,26 @@ In the panel (`group_vars/vpn_server_remnawave/tiers.yaml`):
   the inbound it activates. Every profile holds its base inbounds for all
   tiers under the tags they always had, and a copy of them for every other
   tier set its nodes need, named by the set
-  (`vpn_server_remnawave_tiers_inbound_suffix`, `TIER_{tiers}`): one tier for a
-  range from it up, every tier for a set with a gap.
+  (`vpn_server_remnawave_tiers_inbound_suffix`, `TIER_{tiers}`): one tier for
+  that tier and every tier covering it, `ONLY` and every tier for any other
+  set.
 
   | Node of | For | Activates |
   | --- | --- | --- |
   | `Default-Profile` | every tier | `VLESS_TCP_REALITY` |
   | `Default-Profile` | pro, ultra | `VLESS_TCP_REALITY_TIER_PRO` |
   | `Reverse-RU` | plus, pro, ultra | `VLESS_TCP_REALITY_REVERSE_RU_TIER_PLUS` |
-  | `Reverse-RU` | basic, plus, ultra | `VLESS_TCP_REALITY_REVERSE_RU_TIER_BASIC_PLUS_ULTRA` |
+  | `Reverse-RU` | basic, plus, ultra | `VLESS_TCP_REALITY_REVERSE_RU_TIER_ONLY_BASIC_PLUS_ULTRA` |
+  | `Default-Profile` | pro | `VLESS_TCP_REALITY_TIER_ONLY_PRO` |
 
   The copies share their port: the panel hands a node only the inbounds it
   activates (`leaveInbounds` of the node config). Tier names have no
-  underscore, so these tags cannot collide with each other; one spelling a
+  underscore, so one name after `TIER_` always means "and every tier
+  covering it" and these tags cannot collide with each other; one spelling a
   scope suffix (an exclusive `inbound_suffix: TIER_PRO`) is refused.
 - **Squads, in lines.** A squad of a tier holds every inbound whose tier set
-  contains the tier, so Ultra holds every one, and a node for every tier is
-  reached by every tier. The tiers come in lines, sold apart:
+  contains the tier - with every node on the defaults, all of them. The tiers
+  come in lines, sold apart, every squad with its tier's level:
 
   | Line | Squads | Profiles | Tag |
   | --- | --- | --- | --- |
@@ -423,7 +440,7 @@ the primary tags and `TIER:<NAME>`, and the squads stage
   anyway, `ignore` leaves them.
 
 A user's tier is the squad they are in; putting users in squads is up to
-whatever sells the tiers. To give everyone the ultimate tier once, when tiers
+whatever sells the tiers. To give everyone the strongest tier once, when tiers
 are introduced:
 
 ```sh
@@ -809,9 +826,9 @@ a node's host_vars (`vpn_node_tiers`) and
 
 | Variable | Default | Meaning |
 | --- | --- | --- |
-| `vpn_tiers` | basic, plus, pro, ultra | Ordered tiers as `{name, title, description}`; the last is the ultimate tier |
-| `vpn_node_tiers_defaults` | `{allow: [basic], deny: []}` | The tiers of a node that does not set `vpn_node_tiers` |
-| `vpn_node_tiers` | | A node's own `{allow, deny}` |
+| `vpn_tiers` | basic 11, plus 12, pro 13, ultra 14 | Tiers as `{name, level, title, description}`; a tier covers every tier of a lower level |
+| `vpn_node_tiers_defaults` | `{allow: [], deny: []}` | The tiers of a node that does not set `vpn_node_tiers`: every tier |
+| `vpn_node_tiers` | | A node's own `{allow, min_level, max_level, deny}` |
 | `vpn_server_remnawave_tiers` | `{{ vpn_tiers }}` (role: `[]`) | The tiers of the panel; empty turns tiers off |
 | `vpn_server_remnawave_tiers_squad_name` | `{title}` | A tier's internal squad, from `{name}` and `{title}` |
 | `vpn_tiers_reverse` | `{enabled: true, title: '{title}-Reverse-{code}'}` | Reverse lines per location: whether, and their squads' names (`{name}`, `{title}`, `{code}`, `{geo}`) |

@@ -9,9 +9,10 @@
 #
 #   - a node activates the inbound of its tier set: the usual tag when it is
 #     for every tier (VLESS_TCP_REALITY), else one with the set's suffix
-#     (VLESS_TCP_REALITY_TIER_PRO: pro and up), held in the same profile;
+#     (VLESS_TCP_REALITY_TIER_PRO: pro and every tier covering it;
+#     ..._TIER_ONLY_PRO: pro alone), held in the same profile;
 #   - every tier has an internal squad, holding the inbounds of every tier set
-#     containing its tier - so Ultra holds them all - in the global profiles
+#     containing its tier - a tier covering another reaches its nodes - in the global profiles
 #     (Basic, ..., Ultra); and with vpn_tiers_reverse, in the profiles of a
 #     location, per location some node of this panel is in (Basic-Reverse-RU,
 #     ..., Ultra-Reverse-RU over Reverse-RU and Reverse-RU-xHTTP);

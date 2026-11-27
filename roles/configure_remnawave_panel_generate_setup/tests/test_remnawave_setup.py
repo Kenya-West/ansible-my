@@ -1150,7 +1150,8 @@ def short(paths):
     return [' > '.join(d.split('.')[0] for d in path) for path in paths]
 
 
-TIERS = [{'name': 'basic'}, {'name': 'plus'}, {'name': 'pro'}, {'name': 'ultra'}]
+TIERS = [{'name': 'basic', 'level': 11}, {'name': 'plus', 'level': 12},
+         {'name': 'pro', 'level': 13}, {'name': 'ultra', 'level': 14}]
 
 
 def tiered(items=None, opts=None):
@@ -1179,7 +1180,7 @@ class TierTests(unittest.TestCase):
     def grant(self, model, squad):
         return next(g for g in model['squad_grants'] if g['squad'] == squad)
 
-    def test_a_tier_set_follows_allow_upwards_and_deny_exactly(self):
+    def test_a_tier_covers_itself_and_every_tier_of_a_lower_level(self):
         tiers = setup._tiers_of({'tiers': TIERS})
         for declared, wanted in (
                 ({}, ('basic', 'plus', 'pro', 'ultra')),
@@ -1187,30 +1188,66 @@ class TierTests(unittest.TestCase):
                 ({'allow': ['basic'], 'deny': ['basic', 'plus']}, ('pro', 'ultra')),
                 ({'allow': ['basic'], 'deny': ['pro']}, ('basic', 'plus', 'ultra')),
                 ({'allow': ['ultra']}, ('ultra',)),
-                ({'allow': ['pro', 'plus']}, ('plus', 'pro', 'ultra'))):
+                ({'allow': ['pro', 'plus']}, ('plus', 'pro', 'ultra')),
+                # No tier is special: the strongest can be denied like any other.
+                ({'allow': ['pro'], 'deny': ['ultra']}, ('pro',)),
+                ({'min_level': 13}, ('pro', 'ultra')),
+                ({'min_level': 12, 'max_level': 12}, ('plus', 'pro', 'ultra')),
+                # Up to a level, included: stronger tiers still cover what it admits.
+                ({'max_level': 12}, ('basic', 'plus', 'pro', 'ultra')),
+                ({'max_level': 11, 'deny': ['plus']}, ('basic', 'pro', 'ultra')),
+                ({'allow': ['ultra'], 'min_level': 13}, ('pro', 'ultra')),
+                ({'min_level': '14'}, ('ultra',))):
             with self.subTest(declared=declared):
                 self.assertEqual(setup._tier_set_of({'name': 'n', 'tiers': declared}, tiers), wanted)
+
+    def test_tiers_of_one_level_cover_the_same_tiers_but_not_each_other(self):
+        tiers = setup._tiers_of({'tiers': TIERS + [{'name': 'gaming', 'level': 12},
+                                                   {'name': 'free', 'level': 1}]})
+        self.assertEqual(tiers['names'], ['free', 'basic', 'plus', 'gaming', 'pro', 'ultra'])
+        reach = lambda declared: setup._tier_set_of({'name': 'n', 'tiers': declared}, tiers)
+        self.assertEqual(reach({'allow': ['plus']}), ('plus', 'pro', 'ultra'))
+        self.assertEqual(reach({'allow': ['gaming']}), ('gaming', 'pro', 'ultra'))
+        self.assertEqual(reach({'min_level': 12}), ('plus', 'gaming', 'pro', 'ultra'))
+        self.assertEqual(reach({'allow': ['basic']}), ('basic', 'plus', 'gaming', 'pro', 'ultra'))
+        self.assertEqual(reach({}), tuple(tiers['names']))
+        self.assertEqual(setup._tier_key(('gaming', 'pro', 'ultra'), tiers), 'TIER_GAMING')
+        self.assertEqual(setup._tier_key(('plus', 'gaming', 'pro', 'ultra'), tiers),
+                         'TIER_ONLY_PLUS_GAMING_PRO_ULTRA')
+
+    def test_tiers_are_ordered_by_level_not_by_declaration(self):
+        tiers = setup._tiers_of({'tiers': list(reversed(TIERS))})
+        self.assertEqual(tiers['names'], ['basic', 'plus', 'pro', 'ultra'])
+        self.assertEqual(setup._tier_set_of({'name': 'n', 'tiers': {'allow': ['pro']}}, tiers),
+                         ('pro', 'ultra'))
 
     def test_inbound_suffixes_name_a_range_by_its_lowest_tier_and_a_gap_by_every_tier(self):
         tiers = setup._tiers_of({'tiers': TIERS})
         self.assertEqual(setup._tier_key(('basic', 'plus', 'pro', 'ultra'), tiers), '')
         self.assertEqual(setup._tier_key(('pro', 'ultra'), tiers), 'TIER_PRO')
         self.assertEqual(setup._tier_key(('ultra',), tiers), 'TIER_ULTRA')
-        self.assertEqual(setup._tier_key(('basic', 'plus', 'ultra'), tiers), 'TIER_BASIC_PLUS_ULTRA')
+        # Pro alone, ultra denied: not "pro and up", so the exact set.
+        self.assertEqual(setup._tier_key(('pro',), tiers), 'TIER_ONLY_PRO')
+        self.assertEqual(setup._tier_key(('basic', 'plus', 'ultra'), tiers),
+                         'TIER_ONLY_BASIC_PLUS_ULTRA')
 
     def test_what_cannot_be_a_tier_or_a_node_tier_is_refused(self):
-        for bad in ([{'name': 'Pro'}], [{'name': 'pro'}, {'name': 'pro'}], [{'name': 'a_b'}],
-                    [{'name': 'pro', 'price': 1}]):
+        for bad in ([{'name': 'Pro', 'level': 1}], [{'name': 'pro', 'level': 1}] * 2,
+                    [{'name': 'a_b', 'level': 1}], [{'name': 'pro', 'level': 1, 'price': 1}],
+                    [{'name': 'pro'}], [{'name': 'pro', 'level': 0}], [{'name': 'pro', 'level': 'x'}],
+                    [{'name': 'pro', 'level': True}], ['pro']):
             with self.subTest(tiers=bad), self.assertRaises(AnsibleFilterError):
                 setup._tiers_of({'tiers': bad})
         for options in ({'tiers': TIERS, 'tiers_squad_name': 'Tier {title}!'},
-                        {'tiers': [{'name': 'x', 'title': 'Default-Squad'}]},
+                        {'tiers': [{'name': 'x', 'level': 1, 'title': 'Default-Squad'}]},
                         {'tiers': TIERS, 'tiers_squad_name': 'All'},
                         {'tiers': TIERS, 'tiers_inbound_suffix': 'TIER'}):
             with self.subTest(options=options), self.assertRaises(AnsibleFilterError):
                 setup._tiers_of(options)
         tiers = setup._tiers_of({'tiers': TIERS})
-        for declared in ({'allow': ['gold']}, {'deny': ['ultra']}, {'only': ['pro']}, ['pro']):
+        for declared in ({'allow': ['gold']}, {'only': ['pro']}, ['pro'], {'min_level': 15},
+                         {'allow': ['ultra'], 'deny': ['ultra']}, {'min_level': -1},
+                         {'max_level': 'high'}):
             with self.subTest(declared=declared), self.assertRaises(AnsibleFilterError):
                 setup._tier_set_of({'name': 'n', 'tiers': declared}, tiers)
 
@@ -1319,6 +1356,13 @@ class TierTests(unittest.TestCase):
         self.assertEqual(sorted(set(t['code'] for t in model['tiers'] if t['line'] == 'reverse')),
                          ['IR', 'RU'])
         self.assertIn('Pro-Reverse-IR', [t['squad'] for t in model['tiers']])
+
+    def test_every_line_carries_its_tiers_levels(self):
+        model = setup.remnawave_model(*tiered())
+        self.assertEqual([(t['squad'], t['level']) for t in model['tiers']],
+                         [('Basic', 11), ('Plus', 12), ('Pro', 13), ('Ultra', 14),
+                          ('Basic-Reverse-RU', 11), ('Plus-Reverse-RU', 12),
+                          ('Pro-Reverse-RU', 13), ('Ultra-Reverse-RU', 14)])
 
     def test_reverse_lines_can_be_renamed_or_turned_off(self):
         items, opts = tiered()
