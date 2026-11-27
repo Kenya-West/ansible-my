@@ -1,3 +1,15 @@
+# A fresh host has neither the project directory nor its compose file yet,
+# hence no containers to act on: that is a skip, not an error.
+- name: Check for the compose file of the project
+  ansible.builtin.stat:
+    path: "{{ project_path }}/docker-compose.yml"
+  register: compose_file_stat
+
+- name: Skip a project without a compose file
+  ansible.builtin.debug:
+    msg: "No docker-compose.yml in {{ project_path }}, nothing to pull. Skipping."
+  when: not compose_file_stat.stat.exists
+
 - name: Get compose project safely
   block:
     - name: Get compose project
@@ -8,8 +20,10 @@
   rescue:
     - name: Show an error if no result
       ansible.builtin.debug:
-        msg: "Could not get compose project name for project at {{ project_path }}. It could be the missing docker-compose.yml file or project directory. Skipping."
-  when: compose_discover_project_name == true
+        msg: "Could not get compose project name for project at {{ project_path }}."
+  when:
+    - compose_file_stat.stat.exists
+    - compose_discover_project_name == true
 
 - name: Pull Docker Compose images
   block:
@@ -46,3 +60,4 @@
       when:
         - compose_result is defined
         - compose_result is ansible.builtin.finished
+  when: compose_file_stat.stat.exists
