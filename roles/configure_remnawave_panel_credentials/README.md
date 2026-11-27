@@ -39,6 +39,23 @@ never replaced.
      own changes, so the container is stopped while the file is edited. Every
      new key is checked against the public panel address before it is written
      back. A key with the same comment (`ansible:<consumer>`) is replaced.
+   - **Portal MFA** (the portal requires it):
+     `vpn_server_remnawave_custom_login_route_mfa_secret` is the admin's TOTP
+     secret: 64-92 alphanumeric characters whose raw bytes are the HMAC key.
+     - Missing, and the admin already enrolled an authenticator in the portal:
+       that secret is adopted and written to host_vars.
+     - Missing, and no authenticator: a new secret is generated and added to
+       `users.json` with the comment `ansible`.
+     - Set: the role makes sure the admin has it.
+
+     `vpn_server_remnawave_custom_login_route_mfa_uri` gets the `otpauth://`
+     URI for an authenticator app, as the portal builds it (unpadded base32 of
+     the secret's bytes).
+
+`crpc_renew_kinds` makes some kinds count as missing even when they are
+set, and replaces their values. `configure_remnawave_panel_reset` uses
+`[panel_token, node_secret]` after it wipes the database those values lived
+in.
 
 Bot entries (`vpn_server_remnawave_tgbot_*_settings` items) are handled
 only once the item's `bot_token` is real.

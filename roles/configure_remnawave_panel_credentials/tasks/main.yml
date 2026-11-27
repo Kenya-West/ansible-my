@@ -5,7 +5,7 @@
 - name: List the panel credentials still missing
   ansible.builtin.include_tasks: pending.yml
   vars:
-    _crpc_kinds: [panel_token, caddy_key, node_secret]
+    _crpc_kinds: [panel_token, caddy_key, caddy_mfa, node_secret]
 
 - name: Sign in to the panel as its superadmin
   ansible.builtin.include_tasks: panel_admin.yml

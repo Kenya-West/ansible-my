@@ -3,11 +3,15 @@
 #
 # Its admin is created from AUTHP_ADMIN_* only while users.json has no
 # authp/admin user, so a later password change in host_vars is applied here,
-# in users.json. API keys can otherwise only be made in the portal UI (behind
-# MFA): they are added to users.json as the portal stores them, a prefix of
-# the first 24 characters and the bcrypt hash of the whole key. The store reads
-# the file only when it starts and writes its whole state back on any change
-# of its own, so caddy is stopped while the file is edited.
+# in users.json. API keys and authenticators can otherwise only be added in the
+# portal UI (behind MFA): they are written to users.json as the portal stores
+# them.
+# - API key: 72 alphanumeric characters; the first 24 are its `prefix`, the
+#   bcrypt hash of the whole key its `payload`.
+# - TOTP authenticator: a 64-92 character alphanumeric secret whose raw bytes
+#   are the HMAC key; any authenticator makes the login ask for a code.
+# The store reads the file only when it starts and writes its whole state back
+# on any change of its own, so caddy is stopped while the file is edited.
 
 - name: Wait for the portal to create its admin
   ansible.builtin.slurp:
@@ -35,17 +39,42 @@
     _crpc_users.content is not defined
     or not (_crpc_users.content | b64decode | crpc_caddy_admin).exists
 
+- name: Read what the portal holds about its admin
+  ansible.builtin.set_fact:
+    _crpc_caddy_admin: "{{ _crpc_users.content | b64decode | crpc_caddy_admin }}"
+  no_log: true
+
 - name: Generate the missing caddy API keys
   ansible.builtin.set_fact:
     _crpc_caddy_keys: >-
       {%- set out = [] -%}
       {%- for item in _crpc_pending | selectattr('kind', 'eq', 'caddy_key') -%}
       {%-   set _ = out.append({'path': item.path, 'label': item.label, 'comment': item.comment,
+                                'renew': item.renew,
                                 'key': lookup('community.general.random_string', length=crpc_caddy_key_length | int,
                                               special=false)}) -%}
       {%- endfor -%}
       {{ out }}
   no_log: true
+
+# Missing in host_vars: adopt the authenticator enrolled in the portal by hand,
+# else make a new one. Set in host_vars: make sure the portal has it.
+- name: Work out the TOTP secret of the portal admin
+  ansible.builtin.set_fact:
+    _crpc_mfa: >-
+      {%- set item = (_crpc_pending | selectattr('kind', 'eq', 'caddy_mfa') | list + [none]) | first -%}
+      {%- if item is none -%}
+      {{   {'secret': vpn_server_remnawave_custom_login_route_mfa_secret | default(''), 'new': false,
+            'adopted': false, 'path': ['vpn_server_remnawave_custom_login_route_mfa_secret'], 'renew': false} }}
+      {%- elif _crpc_caddy_admin.totp_secrets | length > 0 and not item.renew -%}
+      {{   {'secret': _crpc_caddy_admin.totp_secrets | first, 'new': true, 'adopted': true,
+            'path': item.path, 'renew': false} }}
+      {%- else -%}
+      {{   {'secret': lookup('community.general.random_string', length=crpc_mfa_secret_length | int, special=false),
+            'new': true, 'adopted': false, 'path': item.path, 'renew': item.renew} }}
+      {%- endif -%}
+  no_log: true
+  when: "'vpn_server_remnawave_custom_login_route_mfa_secret' not in crpc_skip_vars"
 
 - name: Work out the portal changes
   ansible.builtin.set_fact:
@@ -53,7 +82,8 @@
       {{ _crpc_users.content | b64decode
          | crpc_caddy_update(vpn_server_remnawave_custom_login_route_user,
                              vpn_server_remnawave_custom_login_route_password,
-                             _crpc_caddy_keys) }}
+                             _crpc_caddy_keys,
+                             (_crpc_mfa | default({})).secret | default(none)) }}
   no_log: true
 
 - name: Show the portal changes
@@ -89,6 +119,16 @@
         argv: [docker, start, "{{ crpc_caddy_container }}"]
       changed_when: true
 
+    - name: Wait for the portal to answer again
+      ansible.builtin.uri:
+        url: "https://{{ crpc_panel_domain }}/api/auth/status"
+        follow_redirects: none
+        status_code: [200, 302, 401, 403]
+      register: _crpc_portal_up
+      until: _crpc_portal_up.status in [200, 302, 401, 403]
+      retries: "{{ crpc_caddy_wait_retries }}"
+      delay: "{{ crpc_caddy_wait_delay }}"
+
 - name: Check the new API keys through the public panel address
   ansible.builtin.uri:
     url: "https://{{ crpc_panel_domain }}/api/auth/status"
@@ -106,15 +146,40 @@
   when: not ansible_check_mode
   no_log: true
 
-- name: Write the API keys back
+- name: Write the API keys and the TOTP secret back
   ansible.builtin.include_tasks: writeback.yml
   vars:
+    _crpc_mfa_uri: >-
+      {{ (_crpc_mfa.secret | crpc_totp_uri(crpc_mfa_label, crpc_mfa_issuer))
+         if (_crpc_mfa | default({})).secret | default('') | length > 0 else '' }}
     _crpc_fill: >-
       {%- set out = [] -%}
       {%- for item in _crpc_caddy_keys -%}
-      {%-   set _ = out.append({'path': item.path, 'value': item.key}) -%}
+      {%-   set _ = out.append({'path': item.path, 'value': item.key, 'force': item.renew}) -%}
       {%- endfor -%}
+      {%- if (_crpc_mfa | default({})).new | default(false) -%}
+      {%-   set _ = out.append({'path': _crpc_mfa.path, 'value': _crpc_mfa.secret, 'force': _crpc_mfa.renew}) -%}
+      {%- endif -%}
+      {%- if _crpc_mfa_uri | length > 0
+             and (_crpc_mfa.new or (vpn_server_remnawave_custom_login_route_mfa_uri | default('') | length == 0)) -%}
+      {%-   set _ = out.append({'path': ['vpn_server_remnawave_custom_login_route_mfa_uri'], 'value': _crpc_mfa_uri,
+                                'force': true}) -%}
+      {%- endif -%}
       {{ out }}
   when:
-    - _crpc_caddy_keys | length > 0
     - not ansible_check_mode
+    - _crpc_caddy_keys | length > 0 or (_crpc_mfa | default({})).new | default(false)
+      or ((_crpc_mfa | default({})).secret | default('') | length > 0
+          and vpn_server_remnawave_custom_login_route_mfa_uri | default('') | length == 0)
+
+- name: Tell where the new authenticator is
+  ansible.builtin.debug:
+    msg: >-
+      {{ 'The TOTP authenticator already enrolled in the portal was recorded'
+         if _crpc_mfa.adopted else 'A new TOTP authenticator was added to the portal admin' }}
+      in vpn_server_remnawave_custom_login_route_mfa_secret, and the otpauth:// URI for an
+      authenticator app in vpn_server_remnawave_custom_login_route_mfa_uri
+      ({{ crpc_host_vars_dir }}).
+  when:
+    - not ansible_check_mode
+    - (_crpc_mfa | default({})).new | default(false)

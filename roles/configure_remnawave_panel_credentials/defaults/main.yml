@@ -40,6 +40,18 @@ crpc_db_container: remnawave-db
 # Variables of the catalog to leave alone on this host, by `var`.
 crpc_skip_vars: []
 
+# Kinds whose values are replaced even when they are set. The panel reset
+# (configure_remnawave_panel_reset) renews [panel_token, node_secret]: the
+# tokens and the node key live in the database it wipes.
+crpc_renew_kinds: []
+
+# TOTP authenticator of the portal admin. The otpauth:// URI for an
+# authenticator app is written next to the secret, as
+# vpn_server_remnawave_custom_login_route_mfa_uri.
+crpc_mfa_secret_length: 86
+crpc_mfa_label: "AUTHP:{{ vpn_server_remnawave_custom_login_route_email | default(vpn_server_remnawave_custom_login_route_user) }}"
+crpc_mfa_issuer: AUTHP
+
 # Password generator options (see roles/setup/common/tasks/generate_passwords.yml).
 # `$` is left out of everything that ends up in a compose env file.
 crpc_special_chars: "-=+!#()[]"
@@ -148,6 +160,12 @@ crpc_catalog:
     requires: bot_token
     kind: caddy_key
     comment: "ansible:jolymmiels-{label}"
+
+  # TOTP secret of the portal admin's authenticator (the portal requires MFA).
+  # Missing: an authenticator the admin already enrolled in the portal is
+  # adopted, otherwise a new secret is generated and added.
+  - var: vpn_server_remnawave_custom_login_route_mfa_secret
+    kind: caddy_mfa
 
   # The nodes relating to this panel read it from here.
   - var: vpn_server_remnawave_node_secret_key
