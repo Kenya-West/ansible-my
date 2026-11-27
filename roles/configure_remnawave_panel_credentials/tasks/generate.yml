@@ -1,0 +1,40 @@
+---
+# Pre-install phase: the credentials Ansible makes itself, before the panel
+# stack is rendered and started.
+
+- name: List the generated credentials still missing
+  ansible.builtin.include_tasks: pending.yml
+  vars:
+    _crpc_kinds: [default, generated]
+
+- name: Generate the missing secrets
+  ansible.builtin.include_role:
+    name: setup/common
+    tasks_from: generate_passwords
+  vars:
+    setup_generate_passwords: "{{ _crpc_pending | selectattr('kind', 'eq', 'generated') | map(attribute='generate') | list }}"
+    setup_generate_passwords_prefix: crpc_generated_
+  when: _crpc_pending | selectattr('kind', 'eq', 'generated') | list | length > 0
+
+- name: Collect the new values
+  ansible.builtin.set_fact:
+    _crpc_fill: >-
+      {%- set out = [] -%}
+      {%- for item in _crpc_pending -%}
+      {%-   if item.kind == 'generated' -%}
+      {%-     set _ = out.append({'path': item.path, 'value': lookup('ansible.builtin.vars', 'crpc_generated_' ~ item.id)}) -%}
+      {%-   else -%}
+      {%-     set _ = out.append({'path': item.path, 'value': item.value | string}) -%}
+      {%-   endif -%}
+      {%- endfor -%}
+      {{ out }}
+  no_log: true
+  when: _crpc_pending | length > 0
+
+- name: Write the new values back
+  ansible.builtin.include_tasks: writeback.yml
+  when: _crpc_pending | length > 0
+
+- name: Give a running database its new password
+  ansible.builtin.include_tasks: postgres.yml
+  when: "'vpn_server_remnawave_postgres_password' in (_crpc_filled | default([]))"

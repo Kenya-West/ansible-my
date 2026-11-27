@@ -1,0 +1,120 @@
+---
+# The caddy-security portal in front of the panel (go-authcrunch 1.0.x).
+#
+# Its admin is created from AUTHP_ADMIN_* only while users.json has no
+# authp/admin user, so a later password change in host_vars is applied here,
+# in users.json. API keys can otherwise only be made in the portal UI (behind
+# MFA): they are added to users.json as the portal stores them, a prefix of
+# the first 24 characters and the bcrypt hash of the whole key. The store reads
+# the file only when it starts and writes its whole state back on any change
+# of its own, so caddy is stopped while the file is edited.
+
+- name: Wait for the portal to create its admin
+  ansible.builtin.slurp:
+    src: "{{ crpc_caddy_users_file }}"
+  become: true
+  become_user: root
+  register: _crpc_users
+  until: >-
+    _crpc_users.content is defined
+    and (_crpc_users.content | b64decode | crpc_caddy_admin).exists
+  retries: "{{ 0 if ansible_check_mode else crpc_caddy_wait_retries }}"
+  delay: "{{ crpc_caddy_wait_delay }}"
+  failed_when: false
+  check_mode: false
+  no_log: true
+
+- name: Stop when the portal has no admin
+  ansible.builtin.fail:
+    msg: >-
+      {{ crpc_caddy_users_file }} has no authp/admin user: {{ crpc_caddy_container }}
+      did not start or could not create it. See `docker logs {{ crpc_caddy_container }}`;
+      AUTHP_ADMIN_USER (vpn_server_remnawave_custom_login_route_user) must be
+      3-50 characters.
+  when: >-
+    _crpc_users.content is not defined
+    or not (_crpc_users.content | b64decode | crpc_caddy_admin).exists
+
+- name: Generate the missing caddy API keys
+  ansible.builtin.set_fact:
+    _crpc_caddy_keys: >-
+      {%- set out = [] -%}
+      {%- for item in _crpc_pending | selectattr('kind', 'eq', 'caddy_key') -%}
+      {%-   set _ = out.append({'path': item.path, 'label': item.label, 'comment': item.comment,
+                                'key': lookup('community.general.random_string', length=crpc_caddy_key_length | int,
+                                              special=false)}) -%}
+      {%- endfor -%}
+      {{ out }}
+  no_log: true
+
+- name: Work out the portal changes
+  ansible.builtin.set_fact:
+    _crpc_caddy_update: >-
+      {{ _crpc_users.content | b64decode
+         | crpc_caddy_update(vpn_server_remnawave_custom_login_route_user,
+                             vpn_server_remnawave_custom_login_route_password,
+                             _crpc_caddy_keys) }}
+  no_log: true
+
+- name: Show the portal changes
+  ansible.builtin.debug:
+    msg: "{{ _crpc_caddy_update.reasons or 'the portal admin is up to date' }}"
+  changed_when: _crpc_caddy_update.changed
+
+- name: Apply the portal changes
+  when:
+    - _crpc_caddy_update.changed
+    - not ansible_check_mode
+  block:
+    - name: Stop the portal while its store is edited
+      ansible.builtin.command:
+        argv: [docker, stop, "{{ crpc_caddy_container }}"]
+      changed_when: true
+
+    - name: Write the portal store
+      ansible.builtin.copy:
+        dest: "{{ crpc_caddy_users_file }}"
+        content: "{{ _crpc_caddy_update.doc }}"
+        owner: root
+        group: root
+        mode: "0600"
+        backup: true
+      become: true
+      become_user: root
+      no_log: true
+
+  always:
+    - name: Start the portal again
+      ansible.builtin.command:
+        argv: [docker, start, "{{ crpc_caddy_container }}"]
+      changed_when: true
+
+- name: Check the new API keys through the public panel address
+  ansible.builtin.uri:
+    url: "https://{{ crpc_panel_domain }}/api/auth/status"
+    headers:
+      X-Api-Key: "{{ item.key }}"
+    follow_redirects: none
+    status_code: [200]
+  loop: "{{ _crpc_caddy_keys }}"
+  loop_control:
+    label: "{{ item.label }}"
+  register: _crpc_key_check
+  until: _crpc_key_check.status == 200
+  retries: "{{ crpc_caddy_wait_retries }}"
+  delay: "{{ crpc_caddy_wait_delay }}"
+  when: not ansible_check_mode
+  no_log: true
+
+- name: Write the API keys back
+  ansible.builtin.include_tasks: writeback.yml
+  vars:
+    _crpc_fill: >-
+      {%- set out = [] -%}
+      {%- for item in _crpc_caddy_keys -%}
+      {%-   set _ = out.append({'path': item.path, 'value': item.key}) -%}
+      {%- endfor -%}
+      {{ out }}
+  when:
+    - _crpc_caddy_keys | length > 0
+    - not ansible_check_mode

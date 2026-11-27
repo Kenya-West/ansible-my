@@ -48,9 +48,12 @@ What it does
    the directory of every server group joined, into `host_vars/<hostname>/`.
 5. Adds `<hostname> ansible_host=<ip>` to every group's section of the
    inventory file(s) the play runs with.
-6. Lists the files that still hold `<placeholders>` to fill in by hand
-   (tokens of external services, the node `SECRET_KEY` the Remnawave panel
-   shows once it runs, ...).
+6. Lists the files that still hold `<placeholders>`. For a Remnawave panel,
+   the ones marked `<filled by configure_remnawave_panel_credentials>` (the
+   panel secrets, its superadmin, the panel API tokens, the node `SECRET_KEY`,
+   the caddy-security API keys) are filled by the first run of
+   `playbooks/anti_censorship/server/remna.yaml`; tokens of external services
+   (Telegram, payment providers, ...) are still filled in by hand.
 
 Nothing is written for a new server when `host_vars/<hostname>/` already exists.
 

@@ -1,0 +1,30 @@
+---
+# Post-install phase: the credentials only the running panel and its
+# caddy-security portal can give. The pre-install phase is tasks_from: generate.
+
+- name: List the panel credentials still missing
+  ansible.builtin.include_tasks: pending.yml
+  vars:
+    _crpc_kinds: [panel_token, caddy_key, node_secret]
+
+- name: Sign in to the panel as its superadmin
+  ansible.builtin.include_tasks: panel_admin.yml
+
+- name: Create the missing panel API tokens
+  ansible.builtin.include_tasks: panel_tokens.yml
+  when: _crpc_pending | selectattr('kind', 'eq', 'panel_token') | list | length > 0
+
+- name: Fetch the node SECRET_KEY
+  ansible.builtin.include_tasks: node_key.yml
+  when: _crpc_pending | selectattr('kind', 'eq', 'node_secret') | list | length > 0
+
+- name: Set the portal admin and create the missing caddy API keys
+  ansible.builtin.include_tasks: caddy.yml
+
+- name: Report what was filled
+  ansible.builtin.debug:
+    msg: >-
+      {{ (_crpc_filled | default([])) | ternary(
+           'Written to host_vars: ' ~ (_crpc_filled | default([]) | join(', '))
+           ~ '. Redeploy the services that use them (subscription page, mini app, bots, nodes).',
+           'No credential was missing.') }}

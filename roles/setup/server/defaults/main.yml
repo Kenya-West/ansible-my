@@ -87,6 +87,7 @@ setup_server_generated_passwords:
   - name: backup_restic_server
   - name: vpn_server_remnawave_metrics
   - name: vpn_server_remnawave_custom_login_route
+    special_chars: "-=+!#()[]" # no $: it goes into a compose env file
   - name: vpn_server_remnawave_custom_login_route_path
     lower: false
     special: false

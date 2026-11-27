@@ -1,0 +1,154 @@
+---
+# defaults file for roles/configure_remnawave_panel_credentials
+#
+# Every credential of a Remnawave panel host this role takes care of is one
+# entry of crpc_catalog. An entry is acted on only while its variable is
+# undefined, empty or an <angle bracket> placeholder; real values are never
+# replaced. Values are written back into the host_vars file that defines the
+# variable (crpc_default_file when none does).
+
+# Where the host's variables live, on the controller.
+crpc_host_vars_dir: "{{ inventory_dir }}/host_vars/{{ inventory_hostname }}"
+# Relative to crpc_host_vars_dir: where a variable no file defines is added.
+crpc_default_file: vpn_server_remnawave/remna_credentials.yaml
+
+# The panel backend as the host itself reaches it, past caddy-security. The
+# backend answers only requests that look proxied over HTTPS.
+crpc_panel_api_url: http://127.0.0.1:3000
+crpc_panel_headers:
+  X-Forwarded-For: 127.0.0.1
+  X-Forwarded-Proto: https
+crpc_panel_wait_retries: 30
+crpc_panel_wait_delay: 5
+
+# Panel API tokens never expire in practice.
+crpc_token_expires_days: 36500
+
+# The public panel address, the one caddy-security guards; the new caddy API
+# keys are checked against it.
+crpc_panel_domain: "{{ domains_keys.remnawave | default(domains_keys.main) }}"
+
+# The panel stack on the host.
+crpc_project_dir: "/home/{{ standard_user }}/{{ vpn_server_remnawave.project.paths.panel }}"
+crpc_caddy_container: remnawave-caddy
+crpc_caddy_users_file: "{{ crpc_project_dir }}/users/users.json"
+crpc_caddy_key_length: 72
+crpc_caddy_wait_retries: 24
+crpc_caddy_wait_delay: 5
+crpc_db_container: remnawave-db
+
+# Variables of the catalog to leave alone on this host, by `var`.
+crpc_skip_vars: []
+
+# Password generator options (see roles/setup/common/tasks/generate_passwords.yml).
+# `$` is left out of everything that ends up in a compose env file.
+crpc_special_chars: "-=+!#()[]"
+
+# The catalog. Keys:
+#   var       the variable
+#   key       for a list of mappings: the key of each item to fill (items are
+#             written back by position, named by their `name`)
+#   requires  with key: only items whose `requires` key has a real value
+#             (bots whose bot_token is still a placeholder are not deployed)
+#   kind      default:     `value`, when missing
+#             generated:   a random string, `generate` = generator options
+#             panel_token: a Remnawave API token named `name`
+#             caddy_key:   a caddy-security API key of the portal admin,
+#                          with the comment `comment`
+#             node_secret: the SECRET_KEY the panel gives its nodes
+#   name / comment may use {label}: the list item's name, else its index.
+crpc_catalog:
+  # Remnawave superadmin (POST /api/auth/register): the password needs 24+
+  # characters with upper and lower case letters and digits.
+  - var: vpn_server_remnawave_admin_username
+    kind: default
+    value: "{{ standard_user }}"
+  - var: vpn_server_remnawave_admin_password
+    kind: generated
+    generate: {length: 50, special_chars: "{{ crpc_special_chars }}"}
+
+  # Panel .env
+  - var: vpn_server_remnawave_app_secret
+    kind: generated
+    generate: {length: 128, chars: "0123456789abcdef"}
+  - var: vpn_server_remnawave_postgres_password
+    kind: generated
+    generate: {length: 48, upper: false, special: false}
+  - var: vpn_server_remnawave_metrics_pass
+    kind: generated
+    generate: {length: 64, special: false}
+  - var: vpn_server_remnawave_webhook_secret_header
+    kind: generated
+    generate: {length: 64, special: false}
+
+  # caddy-security portal (.env.remnawave-caddy). Its admin username must be
+  # 3-50 characters, so a short standard_user gets "admin" appended.
+  - var: vpn_server_remnawave_custom_login_route_route
+    kind: generated
+    generate: {length: 64, lower: false, special: false}
+  - var: vpn_server_remnawave_custom_login_route_user
+    kind: default
+    value: "{{ standard_user if standard_user | length >= 3 else standard_user ~ 'admin' }}"
+  - var: vpn_server_remnawave_custom_login_route_password
+    kind: generated
+    generate: {length: 50, special_chars: "{{ crpc_special_chars }}"}
+
+  # Bots and their cabinet
+  - var: vpn_server_remnawave_tgbot_bedolaga_settings
+    key: webhook_secret_token
+    requires: bot_token
+    kind: generated
+    generate: {length: 64, lower: false, special: false}
+  - var: vpn_server_remnawave_tgbot_bedolaga_settings
+    key: web_api_default_token
+    requires: bot_token
+    kind: generated
+    generate: {length: 64, lower: false, special: false}
+  - var: vpn_server_remnawave_tgbot_bedolaga_cabinet_settings
+    key: cabinet_jwt_secret
+    kind: generated
+    generate: {length: 64, special: false}
+
+  # Remnawave API tokens, one per consumer
+  - var: vpn_server_remnawave_api_token
+    kind: panel_token
+    name: ansible
+  - var: vpn_server_remnawave_subscription_api_token
+    kind: panel_token
+    name: subscription-page
+  - var: vpn_server_remnawave_tg_miniapp_api_token
+    kind: panel_token
+    name: tg-miniapp
+  - var: vpn_server_remnawave_tgbot_bedolaga_settings
+    key: remnawave_api_key
+    requires: bot_token
+    kind: panel_token
+    name: "bedolaga-{label}"
+  - var: vpn_server_remnawave_tgbot_jolymmiels_settings
+    key: remnawave_api_token
+    requires: bot_token
+    kind: panel_token
+    name: "jolymmiels-{label}"
+
+  # caddy-security API keys (X-Api-Key). The Ansible key is also the one the
+  # subscription page uses (CADDY_AUTH_API_TOKEN).
+  - var: vpn_server_remnawave_custom_login_route_api_token
+    kind: caddy_key
+    comment: "ansible:ansible"
+  - var: vpn_server_remnawave_tg_miniapp_x_api_key
+    kind: caddy_key
+    comment: "ansible:tg-miniapp"
+  - var: vpn_server_remnawave_tgbot_bedolaga_settings
+    key: remnawave_caddy_token
+    requires: bot_token
+    kind: caddy_key
+    comment: "ansible:bedolaga-{label}"
+  - var: vpn_server_remnawave_tgbot_jolymmiels_settings
+    key: caddy_with_auth_api_token
+    requires: bot_token
+    kind: caddy_key
+    comment: "ansible:jolymmiels-{label}"
+
+  # The nodes relating to this panel read it from here.
+  - var: vpn_server_remnawave_node_secret_key
+    kind: node_secret

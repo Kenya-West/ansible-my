@@ -100,6 +100,36 @@
     - update_config_hard
     - restart_container_hard
 
+- name: Check that the secrets of the panel stack are filled in
+  ansible.builtin.assert:
+    that:
+      - _remna_missing | length == 0
+      - (vpn_server_remnawave_custom_login_route_user | string | length) >= 3
+      - (vpn_server_remnawave_custom_login_route_user | string | length) <= 50
+    fail_msg: >-
+      Still placeholders or empty: {{ _remna_missing | join(', ') or 'none' }}.
+      Fill them (configure_remnawave_panel_credentials, tag credentials, does it
+      on its own). vpn_server_remnawave_custom_login_route_user must be 3-50
+      characters: the caddy-security portal refuses a shorter admin name and
+      does not start.
+    quiet: true
+  vars:
+    _remna_secret_vars:
+      - vpn_server_remnawave_app_secret
+      - vpn_server_remnawave_postgres_password
+      - vpn_server_remnawave_metrics_pass
+      - vpn_server_remnawave_custom_login_route_route
+      - vpn_server_remnawave_custom_login_route_user
+      - vpn_server_remnawave_custom_login_route_password
+    _remna_missing: >-
+      {{ _remna_secret_vars
+         | zip(query('ansible.builtin.vars', *_remna_secret_vars, default=''))
+         | selectattr('1', 'match', '^ *$|^<.*>$')
+         | map(attribute='0') | list }}
+  tags:
+    - update_config_hard
+    - update_config_soft
+
 - name: Collect webhook URLs for supported projects
   ansible.builtin.include_tasks:
     file: collect_webhook_urls.yml
