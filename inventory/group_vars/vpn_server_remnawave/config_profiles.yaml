@@ -261,7 +261,8 @@ vpn_server_remnawave_config_profiles_composition:
 # {squad, profiles}. A user reaches an inbound only through a squad, so a new
 # profile's inbounds are granted before any node switches to them. Squads are
 # made by hand and hold the users: this only adds inbounds to the squads named
-# here, never removes one, and never creates a squad.
+# here and never removes one (a missing squad is created empty first). The
+# tier squads are the role's own and must not be named here (tiers.yaml).
 #
 # A chain into an exclusive exit is shown only to squads granted the exit's
 # primary profile, and advertises its exclusive variant matching the entry's

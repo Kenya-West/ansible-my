@@ -121,6 +121,9 @@ needs it for. See [Config profiles](#config-profiles).
 granted the inbounds of the profiles their selectors pick. See
 [Internal squads](#internal-squads).
 
+**Tiers** (`vpn_tiers`) get an internal squad each, and every node an inbound
+of the tiers it is for. See [Tiers](#tiers).
+
 Config profiles
 ---------------
 
@@ -289,10 +292,11 @@ vpn_server_remnawave_internal_squads_inbounds:
 ```
 
 The `squads` stage runs between the config profiles and the nodes, so the
-squads hold an inbound before any node switches to it. Squads are made by hand
-and hold the users, so it only adds: no inbound is taken out of a squad, a
-squad missing from the panel is reported and not created, and tags are left
-alone.
+squads hold an inbound before any node switches to it. These squads are made
+by hand and hold the users, so it only adds: no inbound is taken out of a
+squad, a squad missing from the panel is created with the inbounds granted,
+and tags are left alone. The [tier squads](#tiers) are the role's own and
+follow the inventory exactly.
 
 A chain host is attached to its exit's scope, but the client dials the
 **entry**, which runs its own profile and carries only the users of the squads
@@ -317,6 +321,130 @@ transport, and are shown only to squads granted the exit's primary profile
 (`internal_squads: allow_only`). Grant the whole exclusive scope to its squad
 (`profiles: {scope: Xenus-team}`) to include both TCP and xHTTP inbounds. The
 entry node's active profile is not necessarily the host's subscription profile.
+
+### Tiers
+
+Tiers sell nodes in levels. They are declared once, for everything that uses
+them, in `group_vars/all/0_defaults/tiers.yaml` - nothing there is about
+Remnawave, so a bot selling them reads the same list:
+
+```yaml
+vpn_tiers:                  # lowest first; the last one is the ultimate tier
+  - {name: basic, title: Basic}
+  - {name: plus,  title: Plus}
+  - {name: pro,   title: Pro}
+  - {name: ultra, title: Ultra}
+vpn_node_tiers_defaults:    # what a node not saying otherwise is for
+  allow: [basic]
+  deny: []
+```
+
+A node says which tiers it is for in its host_vars, `vpn_node_tiers`, whose
+lists replace the defaults':
+
+| `vpn_node_tiers` | Tiers |
+| --- | --- |
+| (none) | basic, plus, pro, ultra |
+| `{allow: [pro]}` | pro, ultra |
+| `{deny: [basic, plus]}` | pro, ultra |
+| `{allow: [ultra]}` | ultra |
+| `{deny: [pro]}` | basic, plus, ultra |
+
+Allowing a tier allows every tier above it, since a higher tier reaches what
+a lower one does; a deny takes out exactly the tiers it names and wins over
+allow. The ultimate tier reaches every node: denying it is refused. Nodes
+behind one domain must be for the same tiers.
+
+In the panel (`group_vars/vpn_server_remnawave/tiers.yaml`):
+
+- **Inbounds.** A squad grants inbounds, not nodes, so a node's tiers choose
+  the inbound it activates. Every profile holds its base inbounds for all
+  tiers under the tags they always had, and a copy of them for every other
+  tier set its nodes need, named by the set
+  (`vpn_server_remnawave_tiers_inbound_suffix`, `TIER_{tiers}`): one tier for a
+  range from it up, every tier for a set with a gap.
+
+  | Node of | For | Activates |
+  | --- | --- | --- |
+  | `Default-Profile` | every tier | `VLESS_TCP_REALITY` |
+  | `Default-Profile` | pro, ultra | `VLESS_TCP_REALITY_TIER_PRO` |
+  | `Reverse-RU` | plus, pro, ultra | `VLESS_TCP_REALITY_REVERSE_RU_TIER_PLUS` |
+  | `Reverse-RU` | basic, plus, ultra | `VLESS_TCP_REALITY_REVERSE_RU_TIER_BASIC_PLUS_ULTRA` |
+
+  The copies share their port: the panel hands a node only the inbounds it
+  activates (`leaveInbounds` of the node config). Tier names have no
+  underscore, so these tags cannot collide with each other; one spelling a
+  scope suffix (an exclusive `inbound_suffix: TIER_PRO`) is refused.
+- **Squads, in lines.** A squad of a tier holds every inbound whose tier set
+  contains the tier, so Ultra holds every one, and a node for every tier is
+  reached by every tier. The tiers come in lines, sold apart:
+
+  | Line | Squads | Profiles | Tag |
+  | --- | --- | --- | --- |
+  | global | `Basic` ... `Ultra` (`vpn_server_remnawave_tiers_squad_name`, `{title}`) | `vpn_server_remnawave_tiers_profiles`: `Default-Profile`, `Default-xHTTP` | `TIER:BASIC` |
+  | reverse, per location | `Basic-Reverse-RU` ... (`vpn_tiers_reverse.title`, `{title}-Reverse-{code}`) | that location's: `Reverse-RU`, `Reverse-RU-xHTTP` | `TIER:BASIC:REVERSE_RU` |
+
+  A reverse line exists for every censored location some node of the panel
+  is in, and no other: a node's location is its censorship geo, from its
+  `country_code` (hostname) through `group_vars/all/0_defaults/regions.yaml`,
+  the same that puts it on `Reverse-RU`. Nodes in Russia only give the
+  `-Reverse-RU` line alone; a node in Iran adds `-Reverse-IR`. Exclusive
+  profiles stay with their own squads, unless `exclusive` is added to
+  `vpn_server_remnawave_tiers_profiles`. `vpn_tiers_reverse.enabled: false`
+  drops the reverse lines.
+- **Hosts follow by themselves.** A direct host is attached to its node's
+  tier inbound, so it is in the subscriptions of exactly the tiers holding it.
+  A chain or relation host stays on its exit scope's base inbound and is
+  shown (`allow_only`) to the tiers reaching **both** nodes a client meets -
+  the entry it dials and the exit it leaves at - besides the squads of
+  `vpn_server_remnawave_internal_squads_inbounds` granted that scope.
+- **Entries.** Squads shown a chain are let in at its entry with the
+  inbounds the entry activates (its tier set's), as before
+  ([Internal squads](#internal-squads)): `Basic` gets `Reverse-RU`'s for
+  `🇩🇪 EU-1 | by 🇷🇺 RU-1`, `Basic-Reverse-RU` gets `Default-Profile`'s for
+  `🇷🇺 RU-1 | by 🇩🇪 EU-1`. That must not sell a line the other's hosts: the
+  Russian hosts are `allow_only` anyway, and a global exit's direct host
+  `exclude`s the tier squads holding its inbound only to enter chains there.
+  Remnawave shows a host when *any* squad of a user holds its inbound and
+  passes the filter, so someone in both lines still sees it.
+
+Unlike the squads made by hand, the tier squads are the role's: they carry
+the primary tags and `TIER:<NAME>`, and the squads stage
+
+- creates them, and takes over a squad of that name made by hand (tagging it);
+- sets their inbounds **exactly** - verify reports an inbound a tier squad
+  holds beyond its tier's;
+- renames them in place when their name changes (found by `TIER:<NAME>`),
+  members and all;
+- retires the role's tier squads of a tier no longer declared, or of a
+  location without nodes any more, as
+  `vpn_server_remnawave_tiers_squads_prune` says: `delete_empty` (default)
+  deletes those without members and reports the others, `delete` deletes them
+  anyway, `ignore` leaves them.
+
+A user's tier is the squad they are in; putting users in squads is up to
+whatever sells the tiers. To give everyone the ultimate tier once, when tiers
+are introduced:
+
+```sh
+ansible-playbook -i inventory/production.ini playbooks/anti_censorship/server/remnawave_generate_squads.yaml \
+  -e vpn_server_remnawave_tiers_assign_all_users=ultra
+```
+
+which queues the panel's bulk action adding every user to Ultra (users keep
+their other squads), only while the squad has fewer members than the panel has
+users. The service user, which chain outbounds log in as, must reach every
+node a chain outbound dials; in Ultra, or a squad made by hand holding the
+same, it does.
+
+**Rollout.** With every node on the defaults, no inbound or node changes:
+the run creates the tier squads (four global, four per location), adds them
+to the `allow_only` lists of the chain, relation and non-global direct hosts,
+and the reverse squads let in at global entries to the `exclude` lists of
+those entries' direct hosts. A node then narrowed to fewer tiers
+moves to its tier inbound in one run - the squads stage grants it before the
+nodes stage switches the node. `vpn_server_remnawave_tiers: []` turns tiers
+off, leaving the setup exactly as it was without them.
 
 Route ids
 ---------
@@ -590,7 +718,7 @@ holds the way a client is routed, writing nothing:
 - embedded rules target outbounds/balancers present in the same profile after
   snippet expansion; an outbound existing elsewhere in the panel is not enough;
 - every node activates the profile of its scope and protocol;
-- every granted squad holds its inbounds;
+- every granted squad holds its inbounds, and a tier squad no others;
 - the balancers select outbounds that exist.
 
 **Problems** are what would misroute or drop traffic - a route id without a
@@ -622,7 +750,8 @@ Requirements
   `vpn_server_remnawave_api_token`, and for the snippets `service_user_id` and
   `vpn_server_remnawave_xray_reality_password` (generated by `setup/server`).
 - The internal squads named in `vpn_server_remnawave_internal_squads_inbounds`,
-  made in the panel by hand.
+  made in the panel by hand (created empty when missing). The tier squads are
+  made by the role.
 - The nodes registered in the panel - by `remnawave_generate_nodes.yaml`, or
   by hand. A host is bound to the node named after its inventory hostname;
   set `remna_node_name_in_panel` in a node's host_vars when the panel calls it
@@ -671,6 +800,27 @@ In `group_vars/vpn_server_remnawave/config_profiles.yaml`:
 | --- | --- | --- | --- | --- |
 | `Default-Profile` | `vless-reality-tcp` | `VLESS_TCP_REALITY` | raw | |
 | `Default-xHTTP` | `vless-reality-xhttp` | `VLESS_REALITY_XHTTP` | xhttp | `-xHTTP` |
+
+### Tiers
+
+In `group_vars/all/0_defaults/tiers.yaml` (`vpn_tiers`, `vpn_node_tiers_defaults`),
+a node's host_vars (`vpn_node_tiers`) and
+`group_vars/vpn_server_remnawave/tiers.yaml`; see [Tiers](#tiers):
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `vpn_tiers` | basic, plus, pro, ultra | Ordered tiers as `{name, title, description}`; the last is the ultimate tier |
+| `vpn_node_tiers_defaults` | `{allow: [basic], deny: []}` | The tiers of a node that does not set `vpn_node_tiers` |
+| `vpn_node_tiers` | | A node's own `{allow, deny}` |
+| `vpn_server_remnawave_tiers` | `{{ vpn_tiers }}` (role: `[]`) | The tiers of the panel; empty turns tiers off |
+| `vpn_server_remnawave_tiers_squad_name` | `{title}` | A tier's internal squad, from `{name}` and `{title}` |
+| `vpn_tiers_reverse` | `{enabled: true, title: '{title}-Reverse-{code}'}` | Reverse lines per location: whether, and their squads' names (`{name}`, `{title}`, `{code}`, `{geo}`) |
+| `vpn_server_remnawave_tiers_profiles` | `{kind: [global]}` | The profiles whose inbounds the global line gets |
+| `vpn_server_remnawave_tiers_reverse` | `{{ vpn_tiers_reverse.enabled }}` (role: `true`) | A reverse line per location of the nodes |
+| `vpn_server_remnawave_tiers_reverse_squad_name` | `{{ vpn_tiers_reverse.title }}` | Squad name of a reverse line's tier |
+| `vpn_server_remnawave_tiers_inbound_suffix` | `TIER_{tiers}` | Tag suffix of a tier set's inbounds |
+| `vpn_server_remnawave_tiers_squads_prune` | `delete_empty` | Tier squads of a tier no longer declared: `ignore`, `delete_empty`, `delete` |
+| `vpn_server_remnawave_tiers_assign_all_users` | `''` | A tier whose global-line squad every user is added to |
 
 ### Hops and local traffic
 

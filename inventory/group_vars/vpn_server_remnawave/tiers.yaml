@@ -1,0 +1,60 @@
+---
+# ---------------------------------------------------------------------------
+# Tiers in the Remnawave panel
+# (roles/configure_remnawave_panel_generate_setup, squads stage)
+# ---------------------------------------------------------------------------
+#
+# The tiers themselves are vpn_tiers (group_vars/all/0_defaults/tiers.yaml),
+# and every node says which it is for in vpn_node_tiers. In the panel:
+#
+#   - a node activates the inbound of its tier set: the usual tag when it is
+#     for every tier (VLESS_TCP_REALITY), else one with the set's suffix
+#     (VLESS_TCP_REALITY_TIER_PRO: pro and up), held in the same profile;
+#   - every tier has an internal squad, holding the inbounds of every tier set
+#     containing its tier - so Ultra holds them all - in the global profiles
+#     (Basic, ..., Ultra); and with vpn_tiers_reverse, in the profiles of a
+#     location, per location some node of this panel is in (Basic-Reverse-RU,
+#     ..., Ultra-Reverse-RU over Reverse-RU and Reverse-RU-xHTTP);
+#   - a direct host is attached to its node's inbound, so it shows to exactly
+#     the tiers reaching the node; a chain host is shown (allow_only) to the
+#     tiers reaching both its entry and its exit.
+#
+# Empty turns tiers off: no tier squad, every inbound for everyone.
+vpn_server_remnawave_tiers: "{{ vpn_tiers | default([]) }}"
+
+# The internal squad of a tier, from its {name} and {title}: 2 to 30 letters,
+# digits, spaces, dashes and underscores. The squads carry the role's primary
+# tags and TIER:<NAME>, by which they are found again: changing this renames
+# them in place, members and all.
+vpn_server_remnawave_tiers_squad_name: '{title}'
+
+# The config profiles the global line's squads get inbounds of. Locations
+# have reverse lines of their own; exclusive profiles (Xenus-team, ...) stay
+# with their own squads - add `exclusive` to sell them as part of the tiers.
+vpn_server_remnawave_tiers_profiles:
+  kind:
+    - global
+
+# A line of tier squads per location of this panel's nodes, for reverse users,
+# named by vpn_tiers_reverse.title ({name}, {title}, {code}, {geo}). Their tag
+# is TIER:<NAME>:REVERSE_<CODE>, so a new name renames them in place, and the
+# line of a location whose last node is gone is retired like a tier.
+vpn_server_remnawave_tiers_reverse: "{{ vpn_tiers_reverse.enabled | default(true) }}"
+vpn_server_remnawave_tiers_reverse_squad_name: "{{ vpn_tiers_reverse.title | default('{title}-Reverse-{code}') }}"
+
+# The tag suffix of the inbounds of a tier set other than every tier.
+# Never change it while nodes use such inbounds: the panel deletes a renamed
+# inbound, and with it its place in every squad.
+vpn_server_remnawave_tiers_inbound_suffix: 'TIER_{tiers}'
+
+# The role's tier squads whose tier is gone from vpn_tiers. It can be:
+#   ignore        leave them
+#   delete_empty  delete those without members, report the rest
+#   delete        delete them, members or not (they lose what it gave them)
+vpn_server_remnawave_tiers_squads_prune: delete_empty
+
+# Add every user of the panel to the squad of this tier of the global line (a queued bulk action;
+# users keep their other squads), when its squad has fewer members than the
+# panel has users. Meant for once, e.g. -e vpn_server_remnawave_tiers_assign_all_users=ultra
+# when tiers are introduced. Empty adds no one.
+vpn_server_remnawave_tiers_assign_all_users: ''

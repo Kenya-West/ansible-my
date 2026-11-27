@@ -90,8 +90,43 @@ vpn_server_remnawave_config_profiles_protected:
 # {squad, profiles}: the audience of those profiles' exits. The role also
 # grants each squad the inbounds of the entry nodes its chains go through, as
 # an entry carries only the users of its own inbounds.
-# Only ever adds inbounds; squads are never created.
+# Only ever adds inbounds; a missing squad is created. Tier squads are apart.
 vpn_server_remnawave_internal_squads_inbounds: []
+
+# --- tiers ------------------------------------------------------------------
+# The ordered tiers (normally vpn_tiers of group_vars/all, as {name, title,
+# description}); the last is the ultimate tier, reaching every node. Empty
+# turns tiers off: every node is for everyone and no tier squad is made.
+# A node's own tiers are vpn_node_tiers ({allow, deny}) over
+# vpn_node_tiers_defaults, read from the node's hostvars.
+vpn_server_remnawave_tiers: []
+# The internal squad of a tier: {name} and {title} of the tier. 2 to 30
+# letters, digits, spaces, dashes and underscores. A tier squad is found by
+# its TIER:<NAME> tag first, so changing this renames the squads in place.
+vpn_server_remnawave_tiers_squad_name: '{title}'
+# The config profiles whose inbounds the global line of tier squads (Basic,
+# ..., Ultra) is granted (a profile selector, as in
+# vpn_server_remnawave_internal_squads_inbounds); exclusive profiles stay with
+# their own squads, locations have reverse lines.
+vpn_server_remnawave_tiers_profiles:
+  kind: [global]
+# A line of tier squads per location some node is in, over that location's
+# profiles, for its reverse users: {name}, {title}, {code} (RU), {geo}.
+vpn_server_remnawave_tiers_reverse: true
+vpn_server_remnawave_tiers_reverse_squad_name: '{title}-Reverse-{code}'
+# The inbound tag suffix of a tier set other than every tier: {tiers} is the
+# lowest tier of a range (VLESS_TCP_REALITY_TIER_PRO: pro and up) or every
+# tier of a set with a gap (..._TIER_BASIC_PLUS_ULTRA). Never change it while
+# nodes use such inbounds: the panel deletes a renamed inbound from every squad.
+vpn_server_remnawave_tiers_inbound_suffix: 'TIER_{tiers}'
+# What to do with the role's tier squads (primary tags and a TIER:<NAME> tag)
+# whose tier vpn_tiers no longer has. It can be: ignore, delete_empty (only
+# squads without members), delete.
+vpn_server_remnawave_tiers_squads_prune: delete_empty
+# A tier whose squad (of the global line) every user of the panel is added to (a bulk action of
+# the panel, queued), e.g. ultra once when tiers are introduced. Users keep
+# their other squads. Empty adds no one.
+vpn_server_remnawave_tiers_assign_all_users: ''
 
 # --- nodes ------------------------------------------------------------------
 # How each node is named and reached is set on the node side, in

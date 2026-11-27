@@ -1150,6 +1150,294 @@ def short(paths):
     return [' > '.join(d.split('.')[0] for d in path) for path in paths]
 
 
+TIERS = [{'name': 'basic'}, {'name': 'plus'}, {'name': 'pro'}, {'name': 'ultra'}]
+
+
+def tiered(items=None, opts=None):
+    """The reverse scenario with the default tiers on: the global line over
+    the global profiles, a reverse line per location (RU here)."""
+    if items is None:
+        items, opts = reverse_scenario()
+    opts['tiers'] = copy.deepcopy(TIERS)
+    opts['tiers_profiles'] = {'kind': 'global'}
+    return items, opts
+
+
+RU_LINE = ['Basic-Reverse-RU', 'Plus-Reverse-RU', 'Pro-Reverse-RU', 'Ultra-Reverse-RU']
+
+
+def node_named(items, name):
+    return next(n for n in items if n['name'] == name)
+
+
+class TierTests(unittest.TestCase):
+    """vpn_tiers / vpn_node_tiers: inbounds per tier set, a squad per tier."""
+
+    def host(self, model, remark):
+        return next(h for h in model['hosts'] if h['remark'] == remark)
+
+    def grant(self, model, squad):
+        return next(g for g in model['squad_grants'] if g['squad'] == squad)
+
+    def test_a_tier_set_follows_allow_upwards_and_deny_exactly(self):
+        tiers = setup._tiers_of({'tiers': TIERS})
+        for declared, wanted in (
+                ({}, ('basic', 'plus', 'pro', 'ultra')),
+                ({'allow': ['pro']}, ('pro', 'ultra')),
+                ({'allow': ['basic'], 'deny': ['basic', 'plus']}, ('pro', 'ultra')),
+                ({'allow': ['basic'], 'deny': ['pro']}, ('basic', 'plus', 'ultra')),
+                ({'allow': ['ultra']}, ('ultra',)),
+                ({'allow': ['pro', 'plus']}, ('plus', 'pro', 'ultra'))):
+            with self.subTest(declared=declared):
+                self.assertEqual(setup._tier_set_of({'name': 'n', 'tiers': declared}, tiers), wanted)
+
+    def test_inbound_suffixes_name_a_range_by_its_lowest_tier_and_a_gap_by_every_tier(self):
+        tiers = setup._tiers_of({'tiers': TIERS})
+        self.assertEqual(setup._tier_key(('basic', 'plus', 'pro', 'ultra'), tiers), '')
+        self.assertEqual(setup._tier_key(('pro', 'ultra'), tiers), 'TIER_PRO')
+        self.assertEqual(setup._tier_key(('ultra',), tiers), 'TIER_ULTRA')
+        self.assertEqual(setup._tier_key(('basic', 'plus', 'ultra'), tiers), 'TIER_BASIC_PLUS_ULTRA')
+
+    def test_what_cannot_be_a_tier_or_a_node_tier_is_refused(self):
+        for bad in ([{'name': 'Pro'}], [{'name': 'pro'}, {'name': 'pro'}], [{'name': 'a_b'}],
+                    [{'name': 'pro', 'price': 1}]):
+            with self.subTest(tiers=bad), self.assertRaises(AnsibleFilterError):
+                setup._tiers_of({'tiers': bad})
+        for options in ({'tiers': TIERS, 'tiers_squad_name': 'Tier {title}!'},
+                        {'tiers': [{'name': 'x', 'title': 'Default-Squad'}]},
+                        {'tiers': TIERS, 'tiers_squad_name': 'All'},
+                        {'tiers': TIERS, 'tiers_inbound_suffix': 'TIER'}):
+            with self.subTest(options=options), self.assertRaises(AnsibleFilterError):
+                setup._tiers_of(options)
+        tiers = setup._tiers_of({'tiers': TIERS})
+        for declared in ({'allow': ['gold']}, {'deny': ['ultra']}, {'only': ['pro']}, ['pro']):
+            with self.subTest(declared=declared), self.assertRaises(AnsibleFilterError):
+                setup._tier_set_of({'name': 'n', 'tiers': declared}, tiers)
+
+    def test_default_tiers_keep_every_tag_and_add_one_squad_per_tier(self):
+        items, opts = reverse_scenario()
+        before = setup.remnawave_model(copy.deepcopy(items), copy.deepcopy(opts))
+        after = setup.remnawave_model(*tiered(items, opts))
+        self.assertEqual([p['inbound_tags'] for p in after['profiles']],
+                         [p['inbound_tags'] for p in before['profiles']])
+        self.assertEqual(after['node_profiles'], before['node_profiles'])
+        self.assertEqual([(h['remark'], h['inbound']) for h in after['hosts']],
+                         [(h['remark'], h['inbound']) for h in before['hosts']])
+        self.assertEqual([t['squad'] for t in after['tiers']],
+                         ['Basic', 'Plus', 'Pro', 'Ultra'] + RU_LINE)
+        self.assertEqual([t['tag'] for t in after['tiers']][3:5],
+                         ['TIER:ULTRA', 'TIER:BASIC:REVERSE_RU'])
+        # Every tier of a line reaches its line's inbounds while no node
+        # narrows them, plus the entries it is let in at.
+        own = dict((kind, [t for p in after['profiles'] if p['kind'] == kind for t in p['inbound_tags']])
+                   for kind in ('global', 'location'))
+        for squad in ('Basic', 'Ultra'):
+            self.assertEqual(sorted(self.grant(after, squad)['inbounds']),
+                             sorted(own['global'] + own['location']))
+            self.assertEqual(self.grant(after, squad)['profiles'], ['Default-Profile', 'Default-xHTTP'])
+        for squad in ('Basic-Reverse-RU', 'Ultra-Reverse-RU'):
+            self.assertEqual(self.grant(after, squad)['profiles'], ['Reverse-RU', 'Reverse-RU-xHTTP'])
+        self.assertEqual(self.host(after, '🇨🇿 EU-1 · Xenus-team')['internal_squads']['squads'],
+                         ['Xenus-team'])
+
+    def test_a_narrowed_node_activates_its_own_inbound_held_by_its_tiers_only(self):
+        items, opts = tiered()
+        node_named(items, 'shared-exit')['tiers'] = {'allow': ['pro']}
+        model = setup.remnawave_model(items, opts)
+        default = next(p for p in model['profiles'] if p['name'] == 'Default-Profile')
+        self.assertEqual(default['inbound_tags'], ['VLESS_TCP_REALITY', 'VLESS_TCP_REALITY_TIER_PRO'])
+        self.assertEqual(model['node_profiles']['shared-exit']['inbounds'],
+                         ['VLESS_TCP_REALITY_TIER_PRO'])
+        direct = self.host(model, '🇳🇱 EU-1')
+        self.assertEqual((direct['config_profile'], direct['inbound']),
+                         ('Default-Profile', 'VLESS_TCP_REALITY_TIER_PRO'))
+        holders = [g['squad'] for g in model['squad_grants']
+                   if 'VLESS_TCP_REALITY_TIER_PRO' in g['inbounds']]
+        # Default-Squad by its legacy grant, Reverse-proxy and the reverse line
+        # from pro up as transit for the Russian exits entered at EU-1, and
+        # the global line from pro up.
+        self.assertEqual(sorted(holders), ['Default-Squad', 'Pro', 'Pro-Reverse-RU', 'Reverse-proxy',
+                                           'Ultra', 'Ultra-Reverse-RU'])
+        # ... which is why the reverse squads are kept off EU-1's own host.
+        self.assertEqual(direct['internal_squads'],
+                         {'mode': 'exclude', 'squads': ['Pro-Reverse-RU', 'Ultra-Reverse-RU']})
+
+    def test_a_chain_is_for_the_tiers_reaching_both_its_entry_and_its_exit(self):
+        items, opts = tiered()
+        node_named(items, 'shared-exit')['tiers'] = {'allow': ['pro']}
+        node_named(items, 'ru-tcp')['tiers'] = {'deny': ['basic']}
+        model = setup.remnawave_model(items, opts)
+        self.assertEqual(self.host(model, '🇳🇱 EU-1 | by 🇷🇺 RU-1')['internal_squads'],
+                         {'mode': 'allow_only', 'squads': ['Default-Squad', 'Pro', 'Ultra']})
+        self.assertEqual(self.host(model, '🇳🇱 EU-1 | by 🇷🇺 RU-2')['internal_squads']['squads'],
+                         ['Default-Squad', 'Pro', 'Ultra'])
+        self.assertEqual(self.host(model, '🇷🇺 RU-1')['internal_squads']['squads'],
+                         ['Plus-Reverse-RU', 'Pro-Reverse-RU', 'Reverse-proxy', 'Ultra-Reverse-RU'])
+        self.assertEqual(self.host(model, '🇷🇺 RU-2 | by 🇳🇱 ASIA-1')['internal_squads']['squads'],
+                         RU_LINE[:2] + ['Pro-Reverse-RU', 'Reverse-proxy', 'Ultra-Reverse-RU'])
+        self.assertEqual(self.host(model, '🇷🇺 RU-1 | by 🇳🇱 EU-1')['internal_squads']['squads'],
+                         ['Pro-Reverse-RU', 'Reverse-proxy', 'Ultra-Reverse-RU'])
+        # A chain host stays on its exit scope's inbound for every tier; who
+        # sees it is the restriction's business.
+        self.assertEqual(self.host(model, '🇳🇱 EU-1 | by 🇷🇺 RU-1')['inbound'], 'VLESS_TCP_REALITY')
+
+    def test_every_squad_shown_a_chain_is_let_in_at_its_entry(self):
+        items, opts = tiered()
+        node_named(items, 'shared-exit')['tiers'] = {'allow': ['pro']}
+        node_named(items, 'ru-tcp')['tiers'] = {'deny': ['basic']}
+        model = setup.remnawave_model(items, opts)
+        report = setup.remnawave_verify(panel_for(model), model, {
+            'separator': ' | by ', 'direct_route_id': 2, 'route_id_range': [400, 499],
+            'rules_snippet': 'rules', 'outbounds_snippet': 'outbounds'})
+        self.assertEqual([p for p in report['problems'] if 'let in' in p or 'squad' in p.lower()], [])
+
+    def test_exclusive_profiles_stay_out_of_the_tier_squads_unless_selected(self):
+        items, opts = tiered()
+        model = setup.remnawave_model(items, opts)
+        self.assertFalse(any('XENUS' in t for g in model['squad_grants'] if g.get('tier')
+                             for t in g['inbounds']))
+        opts['tiers_profiles'] = {'kind': ['global', 'exclusive']}
+        model = setup.remnawave_model(items, opts)
+        self.assertIn('VLESS_TCP_REALITY_XENUS', self.grant(model, 'Ultra')['inbounds'])
+        self.assertEqual(self.host(model, '🇨🇿 EU-1 · Xenus-team')['internal_squads']['squads'],
+                         ['Basic', 'Plus', 'Pro', 'Ultra', 'Xenus-team'])
+
+    def test_a_reverse_line_exists_only_for_the_locations_of_the_nodes(self):
+        model = setup.remnawave_model(*tiered(nodes(), options()))
+        self.assertEqual(sorted(set(t['code'] for t in model['tiers'] if t['line'] == 'reverse')),
+                         ['RU'])
+        items, opts = tiered(nodes(), options())
+        for node in items:
+            node['geo'] = 'global'
+        model = setup.remnawave_model(items, opts)
+        self.assertEqual([t['line'] for t in model['tiers']], ['global'] * 4)
+        items, opts = tiered(nodes(), options())
+        items[3].update(geo='iran', country='IR')
+        items[3]['domains'] = [{'domain': 'chain-iran-1.example.test', 'type': 'chain-location'}]
+        opts['region_codes']['iran'] = 'ir'
+        model = setup.remnawave_model(items, opts)
+        self.assertEqual(sorted(set(t['code'] for t in model['tiers'] if t['line'] == 'reverse')),
+                         ['IR', 'RU'])
+        self.assertIn('Pro-Reverse-IR', [t['squad'] for t in model['tiers']])
+
+    def test_reverse_lines_can_be_renamed_or_turned_off(self):
+        items, opts = tiered()
+        opts['tiers_reverse_squad_name'] = '{title} {code} reverse'
+        model = setup.remnawave_model(copy.deepcopy(items), copy.deepcopy(opts))
+        self.assertIn('Basic RU reverse', [t['squad'] for t in model['tiers']])
+        opts['tiers_reverse'] = False
+        model = setup.remnawave_model(items, opts)
+        self.assertEqual([t['line'] for t in model['tiers']], ['global'] * 4)
+        for bad in ('{title}-{country}', '{title}!{code}'):
+            opts.update(tiers_reverse=True, tiers_reverse_squad_name=bad)
+            with self.subTest(format=bad), self.assertRaises(AnsibleFilterError):
+                setup.remnawave_model(copy.deepcopy(items), opts)
+
+    def test_global_line_users_reach_russian_entries_without_seeing_russian_hosts(self):
+        model = setup.remnawave_model(*tiered())
+        basic = self.grant(model, 'Basic')
+        self.assertIn('VLESS_TCP_REALITY_REVERSE_RU', basic['inbounds'])
+        self.assertEqual(basic['transit_profiles'], ['Reverse-RU', 'Reverse-RU-xHTTP'])
+        self.assertNotIn('Basic', self.host(model, '🇷🇺 RU-1')['internal_squads']['squads'])
+        self.assertEqual(self.host(model, '🇳🇱 EU-1 | by 🇷🇺 RU-1')['internal_squads']['squads'],
+                         ['Basic', 'Default-Squad', 'Plus', 'Pro', 'Ultra'])
+
+    def test_nodes_behind_one_domain_must_agree_on_their_tiers(self):
+        items, opts = tiered()
+        twin = copy.deepcopy(node_named(items, 'shared-exit'))
+        twin.update(name='shared-twin', domains=[{'domain': 'net-europe-1.example.test',
+                                                  'type': 'net-location'}])
+        twin['tiers'] = {'allow': ['pro']}
+        items.append(twin)
+        with self.assertRaisesRegex(AnsibleFilterError, 'different tiers'):
+            setup.remnawave_model(items, opts)
+
+    def test_a_tier_squad_named_among_the_hand_made_grants_is_refused(self):
+        items, opts = tiered()
+        opts['squads_inbounds'].append({'squad': 'Pro', 'profiles': {'kind': 'global'}})
+        with self.assertRaisesRegex(AnsibleFilterError, 'tier squad'):
+            setup.remnawave_model(items, opts)
+
+    def test_a_tier_suffix_colliding_with_an_exclusive_suffix_is_refused(self):
+        items, opts = tiered()
+        opts['profiles_exclusive'].append({'name': 'Pros', 'inbound_suffix': 'TIER_PRO'})
+        node_named(items, 'shared-exit')['tiers'] = {'allow': ['pro']}
+        extra = copy.deepcopy(node_named(items, 'exclusive-exit'))
+        extra.update(name='pros-exit', exclusive_profile='Pros',
+                     domains=[{'domain': 'net-europe-9.example.test', 'type': 'net-location'}])
+        extra['geo'] = 'global'
+        items.append(extra)
+        with self.assertRaisesRegex(AnsibleFilterError, 'inbound tag VLESS_TCP_REALITY_TIER_PRO'):
+            setup.remnawave_model(items, opts)
+
+    def test_verify_wants_tier_squads_to_hold_exactly_their_inbounds(self):
+        items, opts = tiered()
+        node_named(items, 'shared-exit')['tiers'] = {'allow': ['pro']}
+        model = setup.remnawave_model(items, opts)
+        panel = panel_for(model)
+        basic = next(s for s in panel['internal_squads'] if s['name'] == 'Basic')
+        basic['inbounds'].append({'uuid': 'x', 'tag': 'VLESS_TCP_REALITY_TIER_PRO'})
+        report = setup.remnawave_verify(panel, model, {
+            'separator': ' | by ', 'direct_route_id': 2, 'route_id_range': [400, 499],
+            'rules_snippet': 'rules', 'outbounds_snippet': 'outbounds'})
+        self.assertIn('Internal squad Basic of tier basic holds inbounds VLESS_TCP_REALITY_TIER_PRO, '
+                      'which the tier is not granted', report['problems'])
+
+
+class TierSquadPlanTests(unittest.TestCase):
+    """remnawave_plan_tier_squads: find, rename, adopt and retire tier squads."""
+
+    TAGS = ['MANAGED_BY:ANSIBLE']
+
+    def squad(self, name, tags=(), members=0, uuid=None):
+        return {'uuid': uuid or name, 'name': name, 'tags': list(tags),
+                'info': {'membersCount': members}}
+
+    def grants(self, *pairs):
+        return [{'squad': 'Default-Squad', 'inbounds': ['A']}] + [
+            {'squad': squad, 'tier': tier, 'inbounds': ['A', 'B']} for tier, squad in pairs]
+
+    def test_a_tier_squad_is_found_by_its_tag_and_renamed_in_place(self):
+        panel = [self.squad('Ultra', self.TAGS + ['TIER:ULTRA'], members=7)]
+        plan = setup.remnawave_plan_tier_squads(panel, self.grants(('ultra', 'Tier Ultra')), self.TAGS)
+        self.assertEqual(len(plan['apply']), 1)
+        item = plan['apply'][0]
+        self.assertEqual((item['uuid'], item['current_name'], item['rename'], item['members']),
+                         ('Ultra', 'Ultra', True, 7))
+        self.assertEqual(plan['retire'], [])
+
+    def test_a_hand_made_squad_of_the_name_is_adopted(self):
+        panel = [self.squad('Pro', [], members=3)]
+        item = setup.remnawave_plan_tier_squads(panel, self.grants(('pro', 'Pro')), self.TAGS)['apply'][0]
+        self.assertEqual((item['uuid'], item['adopt'], item['rename']), ('Pro', True, False))
+
+    def test_a_rename_onto_a_taken_name_is_left_out(self):
+        panel = [self.squad('Ultra', self.TAGS + ['TIER:ULTRA']), self.squad('Gold', [])]
+        item = setup.remnawave_plan_tier_squads(panel, self.grants(('ultra', 'Gold')), self.TAGS)['apply'][0]
+        self.assertEqual(item['left_out'], 'name_taken')
+
+    def test_squads_of_retired_tiers_follow_the_prune_policy(self):
+        panel = [self.squad('Plus', self.TAGS + ['TIER:PLUS']),
+                 self.squad('Max', self.TAGS + ['TIER:MAX'], members=2),
+                 self.squad('Old', ['TIER:OLD']),                 # not the role's
+                 self.squad('Ultra', self.TAGS + ['TIER:ULTRA'])]
+        grants = self.grants(('ultra', 'Ultra'))
+        plan = setup.remnawave_plan_tier_squads(panel, grants, self.TAGS)
+        self.assertEqual([r['name'] for r in plan['retire']], ['Plus'])
+        self.assertEqual([k['name'] for k in plan['kept']], ['Max'])
+        plan = setup.remnawave_plan_tier_squads(panel, grants, self.TAGS, 'delete')
+        self.assertEqual([r['name'] for r in plan['retire']], ['Plus', 'Max'])
+        plan = setup.remnawave_plan_tier_squads(panel, grants, self.TAGS, 'ignore')
+        self.assertEqual((plan['retire'], len(plan['kept'])), ([], 2))
+        with self.assertRaises(AnsibleFilterError):
+            setup.remnawave_plan_tier_squads(panel, grants, self.TAGS, 'remove')
+
+    def test_a_new_tier_squad_has_no_uuid_and_hand_made_grants_are_ignored(self):
+        plan = setup.remnawave_plan_tier_squads([], self.grants(('basic', 'Basic')), self.TAGS)
+        self.assertEqual([(a['squad'], a['uuid'], a['tag']) for a in plan['apply']],
+                         [('Basic', '', 'TIER:BASIC')])
+
+
 class LegacySnapshotTests(unittest.TestCase):
     """Without remna_node_hops nothing panels and subscriptions depend on moves."""
 

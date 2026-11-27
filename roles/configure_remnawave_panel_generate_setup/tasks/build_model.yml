@@ -67,6 +67,8 @@
                          .get(vpn_server_remnawave_hosts_node_manage_key, []),
               'hops': (facts.remna_node_hops_defaults | default({}, true))
                       | combine(facts.remna_node_hops | default({}, true), recursive=True),
+              'tiers': (facts.vpn_node_tiers_defaults | default({}, true))
+                       | combine(facts.vpn_node_tiers | default({}, true)),
             }) -%}
       {%- endfor -%}
       {{ collected }}
@@ -123,6 +125,16 @@
       private_keys: "{{ vpn_server_remnawave_config_profiles_private_keys }}"
       private_key_common: "{{ vpn_server_remnawave_config_profiles_private_key_common }}"
       squads_inbounds: "{{ vpn_server_remnawave_internal_squads_inbounds }}"
+      # Tiers (vpn_tiers, the nodes' vpn_node_tiers): an inbound per tier set
+      # a node needs, an internal squad per tier. Empty: tiers are off.
+      tiers: "{{ vpn_server_remnawave_tiers }}"
+      tiers_squad_name: "{{ vpn_server_remnawave_tiers_squad_name }}"
+      tiers_profiles: "{{ vpn_server_remnawave_tiers_profiles }}"
+      tiers_inbound_suffix: "{{ vpn_server_remnawave_tiers_inbound_suffix }}"
+      # A line of the same tiers per location of the panel's nodes, for its
+      # reverse users (Basic-Reverse-RU, ...).
+      tiers_reverse: "{{ vpn_server_remnawave_tiers_reverse }}"
+      tiers_reverse_squad_name: "{{ vpn_server_remnawave_tiers_reverse_squad_name }}"
       # Hops (remna_node_hops of the nodes): local traffic of each censored
       # geo, the WARP outbound default users' local traffic leaves through,
       # the observatory of balancing profiles and the tags of what hops add.
@@ -145,6 +157,8 @@
       (+{{ crpgs_model.hop_outbounds | length }} handing routes on),
       {{ crpgs_model.rules | length }} chain rules,
       {{ crpgs_model.relations | length }} hop relations,
+      {{ crpgs_model.tiers | length }} tiers{{
+        (' (' ~ crpgs_model.tiers | map(attribute='squad') | join(', ') ~ ')') if crpgs_model.tiers else '' }},
       route ids
       {{ crpgs_model.routes | map(attribute='id') | min | default('-') }}-{{
          crpgs_model.routes | map(attribute='id') | max | default('-') }}
