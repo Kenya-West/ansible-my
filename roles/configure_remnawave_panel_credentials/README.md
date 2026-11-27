@@ -25,7 +25,8 @@ never replaced.
      `X-Forwarded-Proto: https`; the backend drops requests without them.
      If the panel refuses the credentials, the run stops. Reset with
      `docker exec -it remnawave remnawave` → *Reset superadmin*.
-   - **Panel API tokens**, one per consumer: Ansible, the subscription page,
+   - **Panel API tokens**, one per consumer (the admin session token works
+     only with `X-Remnawave-Client-Type: browser`): Ansible, the subscription page,
      the mini app, each configured bot. A token's value is shown only when it
      is created, so a token of the same name whose value the inventory lost is
      deleted and created again.
@@ -83,6 +84,8 @@ Variables
 | --- | --- | --- |
 | `crpc_catalog` | see `defaults/main.yml` | The credentials: variable, kind (`default`, `generated`, `panel_token`, `caddy_key`, `node_secret`) and how to make it. |
 | `crpc_skip_vars` | `[]` | Catalog variables to leave alone on this host. |
+| `crpc_renew_kinds` | `[]` | Kinds to issue again even when set. |
+| `crpc_mfa_label` / `crpc_mfa_issuer` | `AUTHP:<email>` / `AUTHP` | Label and issuer of the otpauth URI. |
 | `crpc_host_vars_dir` | `{{ inventory_dir }}/host_vars/{{ inventory_hostname }}` | Where the values are written. |
 | `crpc_default_file` | `vpn_server_remnawave/remna_credentials.yaml` | For variables no file defines. |
 | `crpc_panel_api_url` | `http://127.0.0.1:3000` | The backend as the host reaches it. |

@@ -19,10 +19,14 @@ from __future__ import absolute_import, division, print_function
 
 __metaclass__ = type
 
+import base64
 import datetime
+import hashlib
+import hmac
 import json
 import os
 import re
+import struct
 
 import yaml
 
@@ -39,7 +43,7 @@ except ImportError:  # pragma: no cover
 PLACEHOLDER_RE = re.compile(r'^<.*>$', re.DOTALL)
 NULL_TAG = 'tag:yaml.org,2002:null'
 ZERO_TIME = '0001-01-01T00:00:00Z'
-KINDS = ('default', 'generated', 'panel_token', 'caddy_key', 'node_secret')
+KINDS = ('default', 'generated', 'panel_token', 'caddy_key', 'caddy_mfa', 'node_secret')
 
 
 def _missing(value):
@@ -67,7 +71,7 @@ def _plain(value):
 # Catalog
 # --------------------------------------------------------------------------
 
-def crpc_pending(catalog, values, kinds=None):
+def crpc_pending(catalog, values, kinds=None, renew_kinds=None):
     """The catalog entries whose variable is empty, null or a placeholder.
 
     catalog: list of entries, see defaults/main.yml.
@@ -75,6 +79,8 @@ def crpc_pending(catalog, values, kinds=None):
              values looked at are templated, so list items whose other keys
              resolve only in another context (current_index) do no harm.
     kinds:   only these kinds (all by default).
+    renew_kinds: kinds whose values are replaced even when they are set
+             (after the panel database was wiped, its tokens are void).
 
     Returns flat items: {id, path, kind, label, var, generate, value, name,
     comment}. `generate` is the entry's generator options with `name` set to
@@ -86,6 +92,7 @@ def crpc_pending(catalog, values, kinds=None):
     if values is None:
         values = {}
     wanted = set(kinds) if kinds else set(KINDS)
+    renew = set(renew_kinds or [])
     pending = []
     for number, entry in enumerate(catalog):
         kind = entry.get('kind')
@@ -99,10 +106,11 @@ def crpc_pending(catalog, values, kinds=None):
             'kind': kind,
             'var': var,
             'value': entry.get('value'),
+            'renew': kind in renew,
         }
         generate = _plain(entry.get('generate') or {})
         if not entry.get('key'):
-            if _missing(current):
+            if kind in renew or _missing(current):
                 item = dict(base, path=[var], label=var, id='%d' % number,
                             name=entry.get('name'), comment=entry.get('comment'),
                             generate=dict(generate, name='%d' % number))
@@ -119,7 +127,7 @@ def crpc_pending(catalog, values, kinds=None):
             requires = entry.get('requires')
             if requires and _missing(list_item.get(requires)):
                 continue
-            if not _missing(list_item.get(entry['key'])):
+            if kind not in renew and not _missing(list_item.get(entry['key'])):
                 continue
             label = str(list_item.get('name') or index)
             fmt = {'label': label, 'index': index}
@@ -174,12 +182,12 @@ def _mapping_get(node, key):
     return None, None
 
 
-def _value_edit(text, key_node, value_node, quoted, label):
+def _value_edit(text, key_node, value_node, quoted, label, force=False):
     """(start, end, replacement) that puts quoted in place of value_node."""
     if not isinstance(value_node, yaml.ScalarNode):
         raise AnsibleFilterError('crpc_fill_files: %s is not a scalar in the file' % label)
     raw = text[value_node.start_mark.index:value_node.end_mark.index]
-    if value_node.tag != NULL_TAG and not _missing(value_node.value):
+    if not force and value_node.tag != NULL_TAG and not _missing(value_node.value):
         raise AnsibleFilterError(
             'crpc_fill_files: %s already has a value in the file; refusing to replace it' % label)
     if value_node.tag == NULL_TAG and not raw.strip():
@@ -189,7 +197,7 @@ def _value_edit(text, key_node, value_node, quoted, label):
     return (value_node.start_mark.index, value_node.end_mark.index, quoted)
 
 
-def _item_edit(text, var_value, index, key, quoted, label):
+def _item_edit(text, var_value, index, key, quoted, label, force=False):
     """The edit for key of the index-th item of a block sequence."""
     if not isinstance(var_value, yaml.SequenceNode) or index >= len(var_value.value):
         raise AnsibleFilterError('crpc_fill_files: %s: no list item %s in the file' % (label, index))
@@ -198,7 +206,7 @@ def _item_edit(text, var_value, index, key, quoted, label):
         raise AnsibleFilterError('crpc_fill_files: %s: list item %s is not a mapping' % (label, index))
     key_node, value_node = _mapping_get(item, key)
     if key_node is not None:
-        return _value_edit(text, key_node, value_node, quoted, label)
+        return _value_edit(text, key_node, value_node, quoted, label, force)
     if item.flow_style:
         raise AnsibleFilterError('crpc_fill_files: %s: flow-style item, add the key by hand' % label)
     # Insert the key after the line of the item's first key.
@@ -215,7 +223,8 @@ def crpc_fill_files(files, items, default_file):
     """Fill values into the files that define their variables.
 
     files:        {path: text} of every host_vars file of the host.
-    items:        [{path: [var] | [var, index, key], value}].
+    items:        [{path: [var] | [var, index, key], value, force}]; force
+                  allows replacing a value that is set.
     default_file: where a top-level variable no file defines is appended.
 
     Returns {path: new text} for the files that change. Fails when a variable
@@ -236,6 +245,7 @@ def crpc_fill_files(files, items, default_file):
         path = item['path']
         var = path[0]
         quoted = _yaml_scalar(str(item['value']))
+        force = bool(item.get('force'))
         label = '.'.join(str(p) for p in path)
         owners = [p for p in sorted(texts) if var in keys_of(p)]
         if len(owners) > 1:
@@ -249,9 +259,9 @@ def crpc_fill_files(files, items, default_file):
         owner = owners[0]
         key_node, value_node = keys_of(owner)[var]
         if len(path) == 1:
-            edit = _value_edit(texts[owner], key_node, value_node, quoted, label)
+            edit = _value_edit(texts[owner], key_node, value_node, quoted, label, force)
         else:
-            edit = _item_edit(texts[owner], value_node, path[1], path[2], quoted, label)
+            edit = _item_edit(texts[owner], value_node, path[1], path[2], quoted, label, force)
         edits.setdefault(owner, []).append(edit)
 
     result = {}
@@ -293,6 +303,11 @@ def _is_admin(user):
     return False
 
 
+def _totp_secrets(user):
+    return [t.get('secret') for t in user.get('mfa_tokens') or []
+            if t.get('type') == 'totp' and not t.get('disabled') and not t.get('expired')]
+
+
 def _now():
     return datetime.datetime.now(datetime.timezone.utc).strftime('%Y-%m-%dT%H:%M:%S.%fZ')
 
@@ -329,7 +344,8 @@ def crpc_caddy_admin(doc, password=None):
     data = _load_doc(doc)
     admins = [u for u in data.get('users') or [] if _is_admin(u)]
     if not admins:
-        return {'exists': False, 'username': None, 'password_ok': False, 'comments': []}
+        return {'exists': False, 'username': None, 'password_ok': False, 'comments': [],
+                'totp_secrets': []}
     admin = admins[0]
     hashes = [p.get('hash') for p in admin.get('passwords') or []
               if not p.get('disabled') and not p.get('expired')]
@@ -339,10 +355,11 @@ def crpc_caddy_admin(doc, password=None):
         'username': admin.get('username'),
         'password_ok': ok,
         'comments': [k.get('comment') for k in admin.get('api_keys') or []],
+        'totp_secrets': _totp_secrets(admin),
     }
 
 
-def crpc_caddy_update(doc, username=None, password=None, keys=None):
+def crpc_caddy_update(doc, username=None, password=None, keys=None, mfa_secret=None):
     """users.json with the admin's username, password and API keys updated.
 
     username: set the admin's username when it differs.
@@ -350,6 +367,9 @@ def crpc_caddy_update(doc, username=None, password=None, keys=None):
     keys:     [{key, comment}]: each key is added to the admin; any key with
               the same comment is removed first, so a rerun replaces a key it
               could not record.
+    mfa_secret: make sure the admin has a TOTP authenticator with this
+              secret; when it has none, one is added with the comment
+              `ansible` (replacing an older `ansible` one). Others stay.
 
     Returns {changed, doc: JSON text, reasons}.
     """
@@ -410,6 +430,27 @@ def crpc_caddy_update(doc, username=None, password=None, keys=None):
         admin['api_keys'] = kept
         reasons.append('API keys: %s' % ', '.join(sorted(comments)))
 
+    if mfa_secret:
+        secret = str(mfa_secret)
+        if not re.match(r'^[A-Za-z0-9]{64,92}$', secret):
+            raise AnsibleFilterError('crpc_caddy_update: the TOTP secret must be 64-92 alphanumeric characters')
+        if secret not in _totp_secrets(admin):
+            tokens = [t for t in admin.get('mfa_tokens') or [] if t.get('comment') != 'ansible']
+            tokens.append({
+                'id': _random_alnum(40),
+                'type': 'totp',
+                'algorithm': 'sha1',
+                'comment': 'ansible',
+                'secret': secret,
+                'period': 30,
+                'digits': 6,
+                'expired_at': ZERO_TIME,
+                'created_at': now,
+                'disabled_at': ZERO_TIME,
+            })
+            admin['mfa_tokens'] = tokens
+            reasons.append('TOTP authenticator')
+
     if reasons:
         admin['last_modified'] = now
         if isinstance(admin.get('revision'), int):
@@ -420,6 +461,36 @@ def crpc_caddy_update(doc, username=None, password=None, keys=None):
     users[index] = admin
     data['users'] = users
     return {'changed': bool(reasons), 'doc': json.dumps(data, indent=2), 'reasons': reasons}
+
+
+def _random_alnum(length):
+    alphabet = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789'
+    return ''.join(alphabet[b % len(alphabet)] for b in os.urandom(length))
+
+
+def crpc_totp_uri(secret, label, issuer='AUTHP', digits=6, period=30):
+    """otpauth:// URI of a caddy-security TOTP secret, as the portal builds it.
+
+    The portal uses the raw bytes of the secret string as the HMAC key and puts
+    their unpadded base32 into the URI.
+    """
+    try:
+        from urllib.parse import quote_plus
+    except ImportError:  # pragma: no cover
+        from urllib import quote_plus
+    encoded = base64.b32encode(str(secret).encode('utf-8')).decode('ascii').rstrip('=')
+    return 'otpauth://totp/%s?secret=%s&issuer=%s&algorithm=sha1&digits=%d&period=%d' % (
+        quote_plus(str(label)), encoded, quote_plus(str(issuer)), int(digits), int(period))
+
+
+def crpc_totp_code(secret, timestamp=None, digits=6, period=30):
+    """The current TOTP code of a caddy-security secret (raw bytes as the key)."""
+    import time
+    counter = int((time.time() if timestamp is None else float(timestamp)) // int(period))
+    digest = hmac.new(str(secret).encode('utf-8'), struct.pack('>Q', counter), hashlib.sha1).digest()
+    offset = digest[-1] & 0x0F
+    value = struct.unpack('>I', digest[offset:offset + 4])[0] & 0x7FFFFFFF
+    return str(value % (10 ** int(digits))).zfill(int(digits))
 
 
 class FilterModule(object):
@@ -433,4 +504,6 @@ class FilterModule(object):
             'crpc_bcrypt_verify': crpc_bcrypt_verify,
             'crpc_caddy_admin': crpc_caddy_admin,
             'crpc_caddy_update': crpc_caddy_update,
+            'crpc_totp_uri': crpc_totp_uri,
+            'crpc_totp_code': crpc_totp_code,
         }

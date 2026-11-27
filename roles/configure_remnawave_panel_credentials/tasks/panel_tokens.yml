@@ -52,7 +52,7 @@
     _crpc_fill: >-
       {%- set out = [] -%}
       {%- for result in _crpc_created.results | default([]) if result.json is defined -%}
-      {%-   set _ = out.append({'path': result.item.path, 'value': result.json.response.token}) -%}
+      {%-   set _ = out.append({'path': result.item.path, 'value': result.json.response.token, 'force': result.item.renew}) -%}
       {%- endfor -%}
       {{ out }}
   when:

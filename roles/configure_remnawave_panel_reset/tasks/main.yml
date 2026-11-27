@@ -1,0 +1,73 @@
+---
+# tasks file for roles/configure_remnawave_panel_reset
+
+- name: Refuse to wipe a panel nobody named
+  ansible.builtin.assert:
+    that:
+      - remnawave_panel_reset_confirm == inventory_hostname
+    fail_msg: >-
+      This wipes every user, node, host, squad and profile of the Remnawave panel
+      on {{ inventory_hostname }}. Run with
+      -e remnawave_panel_reset_confirm={{ inventory_hostname }} to confirm.
+    quiet: true
+
+- name: Check the panel project
+  ansible.builtin.stat:
+    path: "{{ remnawave_panel_reset_project_dir }}/docker-compose.yml"
+  register: _rpr_compose_file
+
+- name: Stop when the panel is not deployed
+  ansible.builtin.fail:
+    msg: >-
+      No {{ remnawave_panel_reset_project_dir }}/docker-compose.yml: deploy the panel
+      with playbooks/anti_censorship/server/remna.yaml first.
+  when: not _rpr_compose_file.stat.exists
+
+- name: Back the panel database up and download the dump
+  ansible.builtin.include_role:
+    name: configure_remnawave_panel_get_backup
+  when: remnawave_panel_reset_backup | bool
+
+- name: Show what is about to be wiped
+  ansible.builtin.debug:
+    msg: >-
+      {{ 'Would remove' if ansible_check_mode else 'Removing' }} the compose project
+      {{ remnawave_panel_reset_project_name }} and the volumes
+      {{ remnawave_panel_reset_volumes | join(', ') }}, then start it on an empty database.
+
+- name: Take the panel stack down
+  community.docker.docker_compose_v2:
+    project_src: "{{ remnawave_panel_reset_project_dir }}"
+    project_name: "{{ remnawave_panel_reset_project_name }}"
+    files: [docker-compose.yml]
+    state: absent
+
+- name: Remove the panel data volumes
+  community.docker.docker_volume:
+    name: "{{ item }}"
+    state: absent
+  loop: "{{ remnawave_panel_reset_volumes }}"
+
+- name: Start the panel stack on an empty database
+  community.docker.docker_compose_v2:
+    project_src: "{{ remnawave_panel_reset_project_dir }}"
+    project_name: "{{ remnawave_panel_reset_project_name }}"
+    files: [docker-compose.yml]
+    state: present
+    wait: true
+    wait_timeout: "{{ remnawave_panel_reset_up_timeout }}"
+
+- name: Register the superadmin and issue the panel credentials again
+  ansible.builtin.include_role:
+    name: configure_remnawave_panel_credentials
+  vars:
+    crpc_renew_kinds: "{{ remnawave_panel_reset_renew_kinds }}"
+  when: not ansible_check_mode
+
+- name: Say what comes next
+  ansible.builtin.debug:
+    msg: >-
+      The panel on {{ inventory_hostname }} is empty. Configure it again with
+      playbooks/anti_censorship/server/remnawave_generate_all.yaml, and redeploy
+      the services and nodes that use its new tokens and node SECRET_KEY
+      (subscription page, mini app, bots, the nodes relating to this panel).

@@ -10,7 +10,7 @@
       {{ crpc_catalog
          | rejectattr('var', 'in', crpc_skip_vars)
          | list
-         | crpc_pending(hostvars[inventory_hostname], _crpc_kinds) }}
+         | crpc_pending(hostvars[inventory_hostname], _crpc_kinds, crpc_renew_kinds) }}
 
 - name: Show the credentials to fill
   ansible.builtin.debug:

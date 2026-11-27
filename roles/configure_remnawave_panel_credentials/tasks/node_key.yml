@@ -15,6 +15,7 @@
     _crpc_fill:
       - path: [vpn_server_remnawave_node_secret_key]
         value: "{{ _crpc_keygen.json.response.secretKey }}"
+        force: "{{ 'node_secret' in crpc_renew_kinds }}"
   when:
     - _crpc_jwt | length > 0
     - not ansible_check_mode
