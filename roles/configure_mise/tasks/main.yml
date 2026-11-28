@@ -1,0 +1,109 @@
+---
+# tasks file for roles/configure_mise
+- name: Validate remote script entries
+  ansible.builtin.assert:
+    that:
+      - item.name is defined
+      - item.name is match('^[A-Za-z0-9_-]+$')
+      - item.name != 'refresh'
+      - item.url is defined
+      - item.url is match('^https://')
+    fail_msg: >-
+      configure_mise_remote_scripts entries need a name of [A-Za-z0-9_-]
+      (not "refresh") and an https:// url; got {{ item }}
+    quiet: true
+  loop: "{{ configure_mise_remote_scripts }}"
+  loop_control:
+    label: "{{ item.name | default('?') }}"
+
+- name: Check whether mise is installed
+  ansible.builtin.command: bash -lc 'command -v mise'
+  become: true
+  become_user: "{{ configure_mise_user }}"
+  register: configure_mise_binary
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
+- name: Warn when mise is missing
+  ansible.builtin.debug:
+    msg: >-
+      mise is not on PATH for {{ configure_mise_user }}; tasks are deployed
+      anyway and start working once mise is installed (packages_extrepo /
+      packages_ppa)
+  when: configure_mise_binary.rc != 0
+
+- name: Ensure mise task directories exist
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    owner: "{{ configure_mise_user }}"
+    group: "{{ configure_mise_user }}"
+    mode: "0755"
+  loop:
+    - "{{ configure_mise_home }}/.config"
+    - "{{ configure_mise_config_dir }}"
+    - "{{ configure_mise_tasks_dir }}"
+    - "{{ configure_mise_tasks_dir }}/{{ configure_mise_remote_scripts_namespace }}"
+
+- name: Ensure a directory per remote script exists
+  ansible.builtin.file:
+    path: "{{ configure_mise_tasks_dir }}/{{ configure_mise_remote_scripts_namespace }}/{{ item.name }}"
+    state: directory
+    owner: "{{ configure_mise_user }}"
+    group: "{{ configure_mise_user }}"
+    mode: "0755"
+  loop: "{{ configure_mise_remote_scripts }}"
+  loop_control:
+    label: "{{ item.name }}"
+
+# _default makes the directory itself the task: <namespace>:<name>
+- name: Deploy the cached run task for each remote script
+  ansible.builtin.template:
+    src: remote_script_task.sh.j2
+    dest: "{{ configure_mise_tasks_dir }}/{{ configure_mise_remote_scripts_namespace }}/{{ item.name }}/_default"
+    owner: "{{ configure_mise_user }}"
+    group: "{{ configure_mise_user }}"
+    mode: "0755"
+  vars:
+    configure_mise_refresh_only: false
+  loop: "{{ configure_mise_remote_scripts }}"
+  loop_control:
+    label: "{{ configure_mise_remote_scripts_namespace }}:{{ item.name }}"
+
+- name: Deploy the force-refresh task for each remote script
+  ansible.builtin.template:
+    src: remote_script_task.sh.j2
+    dest: "{{ configure_mise_tasks_dir }}/{{ configure_mise_remote_scripts_namespace }}/{{ item.name }}/refresh"
+    owner: "{{ configure_mise_user }}"
+    group: "{{ configure_mise_user }}"
+    mode: "0755"
+  vars:
+    configure_mise_refresh_only: true
+  loop: "{{ configure_mise_remote_scripts }}"
+  loop_control:
+    label: "{{ configure_mise_remote_scripts_namespace }}:{{ item.name }}:refresh"
+
+- name: Find task directories in the namespace
+  ansible.builtin.find:
+    paths: "{{ configure_mise_tasks_dir }}/{{ configure_mise_remote_scripts_namespace }}"
+    file_type: any
+    depth: 1
+  register: configure_mise_existing
+  when: configure_mise_prune | bool
+
+- name: Remove tasks no longer listed in configure_mise_remote_scripts
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: absent
+  loop: >-
+    {{
+      configure_mise_existing.files
+      | map(attribute='path')
+      | reject('in', configure_mise_remote_scripts
+          | map(attribute='name')
+          | map('regex_replace', '^', configure_mise_tasks_dir ~ '/' ~ configure_mise_remote_scripts_namespace ~ '/')
+          | list)
+      | list
+    }}
+  when: configure_mise_prune | bool

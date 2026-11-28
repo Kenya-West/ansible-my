@@ -22,6 +22,7 @@
 - import_playbook: ../base/bash.yaml
 - import_playbook: ../base/powershell_modules.yaml
 - import_playbook: ../base/powershell_profile.yaml
+- import_playbook: ../base/mise.yaml
 - import_playbook: ../base/editor.yaml
 - import_playbook: ../base/doas.yaml
 - import_playbook: ../base/micro.yaml

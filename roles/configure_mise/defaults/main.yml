@@ -1,0 +1,33 @@
+---
+# defaults file for roles/configure_mise
+
+# User whose global mise tasks are managed
+configure_mise_user: "{{ standard_user }}"
+configure_mise_home: "/home/{{ configure_mise_user }}"
+# mise reads global file tasks from $MISE_CONFIG_DIR/tasks
+configure_mise_config_dir: "{{ configure_mise_home }}/.config/mise"
+configure_mise_tasks_dir: "{{ configure_mise_config_dir }}/tasks"
+
+# Task namespace: every script below becomes `<namespace>:<name>`. The
+# namespace directory is owned by this role (see configure_mise_prune).
+configure_mise_remote_scripts_namespace: vps
+
+# Remote scripts exposed as cached mise tasks. Each entry produces:
+#   mise run <namespace>:<name> [args]   run the cached copy, re-download after ttl_days
+#   mise run <namespace>:<name>:refresh  force a fresh download, do not run
+# MISE_REMOTE_REFRESH=1 before the first one re-downloads and then runs.
+configure_mise_remote_scripts:
+  - name: dotenv-mask
+    description: Mask sensitive values in a dotenv file (cached Gist script)
+    url: https://gist.github.com/Kenya-West/402bd5a4cdd53796c4ca925a4eab03ff/raw/dotenv-mask-output.sh
+    ttl_days: 7
+  - name: remnaconf
+    description: Dump the cleaned Xray config of the Remnawave node container (cached Gist script)
+    url: https://gist.github.com/Kenya-West/7f87b991028d904c59cc1332963c033a/raw/remnawave-node-config-get.sh
+    ttl_days: 7
+
+# Default cache lifetime when an entry has no ttl_days
+configure_mise_remote_scripts_ttl_days: 7
+
+# Remove task directories in the namespace that are not listed above
+configure_mise_prune: true
