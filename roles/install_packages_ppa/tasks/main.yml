@@ -1,0 +1,201 @@
+---
+# tasks file for roles/install_packages_ppa
+- name: Select PPA entries to install
+  ansible.builtin.include_role:
+    name: kwtoolset/filter_repo_entries
+  vars:
+    filter_repo_entries_list: "{{ ((packages_ppa_list | default({})).install | default({})).apt | default([], true) }}"
+    filter_repo_entries_label: packages_ppa_list.install.apt
+    filter_repo_entries_fact: install_packages_ppa_install
+    filter_repo_entries_registry_pattern: "{{ install_packages_ppa_registry_pattern }}"
+
+- name: Select PPA entries to uninstall
+  ansible.builtin.include_role:
+    name: kwtoolset/filter_repo_entries
+  vars:
+    filter_repo_entries_list: "{{ ((packages_ppa_list | default({})).uninstall | default({})).apt | default([], true) }}"
+    filter_repo_entries_label: packages_ppa_list.uninstall.apt
+    filter_repo_entries_fact: install_packages_ppa_uninstall
+    filter_repo_entries_registry_pattern: "{{ install_packages_ppa_registry_pattern }}"
+
+- name: Plan PPA changes
+  ansible.builtin.set_fact:
+    install_packages_ppa_enable: >-
+      {{ ((install_packages_ppa_install | selectattr('type', 'equalto', 'registry') | map(attribute='name') | list)
+          + (install_packages_ppa_install | selectattr('type', 'equalto', 'package') | map(attribute='registry') | list))
+         | unique }}
+    install_packages_ppa_disable: >-
+      {{ install_packages_ppa_uninstall | selectattr('type', 'equalto', 'registry') | map(attribute='name') | unique }}
+    install_packages_ppa_packages: >-
+      {{ install_packages_ppa_install | selectattr('type', 'equalto', 'package') | list }}
+    install_packages_ppa_remove: >-
+      {{ install_packages_ppa_uninstall | selectattr('type', 'equalto', 'package') | map(attribute='name') | unique }}
+
+# APT ignores source files with "+" in the name
+- name: Name PPA source files
+  ansible.builtin.set_fact:
+    install_packages_ppa_source_names: >-
+      {%- set ppas = install_packages_ppa_enable + install_packages_ppa_disable -%}
+      {{ dict(ppas | zip(ppas | map('replace', '/', '_') | map('replace', '+', '-')
+                              | map('regex_replace', '^', 'ppa_'))) }}
+
+- name: Fail on entries that are both installed and uninstalled
+  ansible.builtin.fail:
+    msg: >-
+      packages_ppa_list installs and uninstalls the same items on this host:
+      registries {{ install_packages_ppa_enable | intersect(install_packages_ppa_disable) }},
+      packages {{ install_packages_ppa_packages | map(attribute='name') | intersect(install_packages_ppa_remove) }}
+  when: >-
+    (install_packages_ppa_enable | intersect(install_packages_ppa_disable) | length > 0)
+    or (install_packages_ppa_packages | map(attribute='name') | intersect(install_packages_ppa_remove) | length > 0)
+
+- name: Skip PPAs on non-Ubuntu hosts
+  ansible.builtin.debug:
+    msg: >-
+      PPAs exist only for Ubuntu; skipping {{ install_packages_ppa_enable + install_packages_ppa_disable }}
+      on {{ ansible_facts.distribution }} {{ ansible_facts.distribution_version }}
+  when:
+    - ansible_facts.distribution != 'Ubuntu'
+    - (install_packages_ppa_enable + install_packages_ppa_disable) | length > 0
+
+- name: Apply PPA changes
+  when:
+    - ansible_facts.distribution == 'Ubuntu'
+    - (install_packages_ppa_enable + install_packages_ppa_disable + install_packages_ppa_remove) | length > 0
+  block:
+    - name: Wait for APT/dpkg to be free
+      ansible.builtin.include_role:
+        name: kwtoolset/wait_for_apt
+
+    - name: Uninstall PPA packages
+      ansible.builtin.apt:
+        name: "{{ item }}"
+        state: absent
+      loop: "{{ install_packages_ppa_remove }}"
+      ignore_errors: true
+
+    - name: Install python3-debian, required by deb822_repository
+      ansible.builtin.apt:
+        name: python3-debian
+        state: present
+        update_cache: true
+        cache_valid_time: "{{ install_packages_ppa_cache_valid_time }}"
+      register: install_packages_ppa_python_debian
+
+    # deb822_repository cannot run under --check while python3-debian is missing
+    - name: Remove PPAs
+      ansible.builtin.deb822_repository:
+        name: "{{ install_packages_ppa_source_names[item] }}"
+        state: absent
+      loop: "{{ install_packages_ppa_disable }}"
+      loop_control:
+        label: "ppa:{{ item }}"
+      when: not (ansible_check_mode and install_packages_ppa_python_debian is changed)
+      register: install_packages_ppa_removed
+
+    - name: Check for PPA signing keys
+      ansible.builtin.stat:
+        path: "/etc/apt/keyrings/{{ install_packages_ppa_source_names[item] }}.asc"
+      loop: "{{ install_packages_ppa_enable }}"
+      loop_control:
+        label: "ppa:{{ item }}"
+      register: install_packages_ppa_keys
+
+    # Launchpad is asked only about PPAs whose key is not on the host yet
+    - name: Look up PPA signing key fingerprints
+      ansible.builtin.uri:
+        url: >-
+          https://api.launchpad.net/1.0/~{{ item.item.split('/') | first }}/+archive/ubuntu/{{
+          item.item.split('/') | last }}
+        return_content: true
+      loop: "{{ install_packages_ppa_keys.results | default([]) | rejectattr('stat.exists') | list }}"
+      loop_control:
+        label: "ppa:{{ item.item }}"
+      register: install_packages_ppa_lookup
+      check_mode: false
+      ignore_errors: true
+
+    # PPA => key file on the host, or the key URL for deb822_repository to fetch
+    - name: Resolve PPA signing keys
+      ansible.builtin.set_fact:
+        install_packages_ppa_signed_by: >-
+          {%- set present = install_packages_ppa_keys.results | default([])
+                            | selectattr('stat.exists') | list -%}
+          {%- set found = install_packages_ppa_lookup.results | default([])
+                          | selectattr('json.signing_key_fingerprint', 'defined')
+                          | selectattr('json.signing_key_fingerprint') | list -%}
+          {{ dict(present | map(attribute='item') | zip(present | map(attribute='stat.path')))
+             | combine(dict(found | map(attribute='item.item')
+                            | zip(found | map(attribute='json.signing_key_fingerprint')
+                                  | map('regex_replace', '^', install_packages_ppa_key_url)))) }}
+
+    # A PPA that fails to add (e.g. Launchpad unreachable) only skips its own
+    # packages
+    - name: Add PPAs
+      ansible.builtin.deb822_repository:
+        name: "{{ install_packages_ppa_source_names[item] }}"
+        uris: "https://ppa.launchpadcontent.net/{{ item }}/ubuntu"
+        suites: "{{ ansible_facts.distribution_release }}"
+        components: main
+        signed_by: "{{ install_packages_ppa_signed_by[item] }}"
+      loop: "{{ install_packages_ppa_enable | select('in', install_packages_ppa_signed_by) | list }}"
+      loop_control:
+        label: "ppa:{{ item }}"
+      when: not (ansible_check_mode and install_packages_ppa_python_debian is changed)
+      register: install_packages_ppa_added
+      ignore_errors: true
+
+    - name: Collect PPAs that failed to add
+      ansible.builtin.set_fact:
+        install_packages_ppa_failed: >-
+          {{ (install_packages_ppa_enable | reject('in', install_packages_ppa_signed_by) | list)
+             + (install_packages_ppa_added.results | default([])
+                | selectattr('failed', 'defined') | selectattr('failed')
+                | map(attribute='item') | list) }}
+
+    - name: Collect PPAs whose packages cannot install now
+      ansible.builtin.set_fact:
+        # --check adds nothing, so packages of new PPAs cannot resolve
+        install_packages_ppa_unavailable: >-
+          {{ install_packages_ppa_failed
+             + ((install_packages_ppa_enable if install_packages_ppa_python_debian is changed
+                 else install_packages_ppa_added.results | default([])
+                      | selectattr('changed', 'defined') | selectattr('changed')
+                      | map(attribute='item') | list) if ansible_check_mode else []) }}
+
+    - name: Report packages left out by --check
+      ansible.builtin.debug:
+        msg: >-
+          Check mode: would install {{ install_packages_ppa_packages
+                      | selectattr('registry', 'in', install_packages_ppa_unavailable)
+                      | rejectattr('registry', 'in', install_packages_ppa_failed)
+                      | map(attribute='name') | join(', ') }} once their PPAs are added
+      when:
+        - ansible_check_mode
+        - install_packages_ppa_unavailable | difference(install_packages_ppa_failed) | length > 0
+
+    - name: Report packages skipped because their PPA failed
+      ansible.builtin.debug:
+        msg: >-
+          Skipping {{ install_packages_ppa_packages
+                      | selectattr('registry', 'in', install_packages_ppa_failed)
+                      | map(attribute='name') | join(', ') }}:
+          could not add {{ install_packages_ppa_failed | map('regex_replace', '^', 'ppa:') | join(', ') }}
+      when: install_packages_ppa_failed | length > 0
+
+    - name: Update APT cache
+      ansible.builtin.apt:
+        update_cache: true
+        cache_valid_time: >-
+          {{ 0 if (install_packages_ppa_added is changed or install_packages_ppa_removed is changed)
+             else install_packages_ppa_cache_valid_time }}
+      when: install_packages_ppa_packages | length > 0
+
+    - name: Install PPA packages
+      ansible.builtin.apt:
+        name: "{{ item.name }}"
+        state: present
+      loop: "{{ install_packages_ppa_packages | rejectattr('registry', 'in', install_packages_ppa_unavailable) | list }}"
+      loop_control:
+        label: "ppa:{{ item.registry }}: {{ item.name }}"
+      ignore_errors: true

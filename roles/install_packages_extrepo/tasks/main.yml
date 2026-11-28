@@ -1,0 +1,169 @@
+---
+# tasks file for roles/install_packages_extrepo
+- name: Select extrepo entries to install
+  ansible.builtin.include_role:
+    name: kwtoolset/filter_repo_entries
+  vars:
+    filter_repo_entries_list: "{{ ((packages_extrepo_list | default({})).install | default({})).apt | default([], true) }}"
+    filter_repo_entries_label: packages_extrepo_list.install.apt
+    filter_repo_entries_fact: install_packages_extrepo_install
+
+- name: Select extrepo entries to uninstall
+  ansible.builtin.include_role:
+    name: kwtoolset/filter_repo_entries
+  vars:
+    filter_repo_entries_list: "{{ ((packages_extrepo_list | default({})).uninstall | default({})).apt | default([], true) }}"
+    filter_repo_entries_label: packages_extrepo_list.uninstall.apt
+    filter_repo_entries_fact: install_packages_extrepo_uninstall
+
+- name: Plan extrepo changes
+  ansible.builtin.set_fact:
+    install_packages_extrepo_enable: >-
+      {{ ((install_packages_extrepo_install | selectattr('type', 'equalto', 'registry') | map(attribute='name') | list)
+          + (install_packages_extrepo_install | selectattr('type', 'equalto', 'package') | map(attribute='registry') | list))
+         | unique }}
+    install_packages_extrepo_disable: >-
+      {{ install_packages_extrepo_uninstall | selectattr('type', 'equalto', 'registry') | map(attribute='name') | unique }}
+    install_packages_extrepo_packages: >-
+      {{ install_packages_extrepo_install | selectattr('type', 'equalto', 'package') | list }}
+    install_packages_extrepo_remove: >-
+      {{ install_packages_extrepo_uninstall | selectattr('type', 'equalto', 'package') | map(attribute='name') | unique }}
+
+- name: Fail on entries that are both installed and uninstalled
+  ansible.builtin.fail:
+    msg: >-
+      packages_extrepo_list installs and uninstalls the same items on this host:
+      registries {{ install_packages_extrepo_enable | intersect(install_packages_extrepo_disable) }},
+      packages {{ install_packages_extrepo_packages | map(attribute='name') | intersect(install_packages_extrepo_remove) }}
+  when: >-
+    (install_packages_extrepo_enable | intersect(install_packages_extrepo_disable) | length > 0)
+    or (install_packages_extrepo_packages | map(attribute='name') | intersect(install_packages_extrepo_remove) | length > 0)
+
+- name: Apply extrepo changes
+  when: >-
+    (install_packages_extrepo_enable + install_packages_extrepo_disable
+     + install_packages_extrepo_remove) | length > 0
+  block:
+    - name: Check whether extrepo is installed
+      ansible.builtin.command:
+        argv: [dpkg-query, --show, "--showformat=${db:Status-Status}", extrepo]
+      register: install_packages_extrepo_dpkg
+      changed_when: false
+      failed_when: false
+      check_mode: false
+
+    - name: Wait for APT/dpkg to be free
+      ansible.builtin.include_role:
+        name: kwtoolset/wait_for_apt
+
+    - name: Install extrepo
+      ansible.builtin.apt:
+        name: extrepo
+        state: present
+        update_cache: true
+      when: install_packages_extrepo_dpkg.rc != 0 or install_packages_extrepo_dpkg.stdout != 'installed'
+
+    - name: Uninstall extrepo packages
+      ansible.builtin.apt:
+        name: "{{ item }}"
+        state: absent
+      loop: "{{ install_packages_extrepo_remove }}"
+      ignore_errors: true
+
+    # One line per registry: "<name> absent|disabled|enabled"
+    - name: Check extrepo repository states
+      ansible.builtin.command:
+        argv: >-
+          {{ ['sh', '-c',
+              'dir="$1"; shift; for name in "$@"; do f="$dir/extrepo_$name.sources";
+               if [ ! -e "$f" ]; then echo "$name absent";
+               elif grep -Eqi "^Enabled:[[:space:]]*no" "$f"; then echo "$name disabled";
+               else echo "$name enabled"; fi; done',
+              'sh', install_packages_extrepo_sources_dir]
+             + install_packages_extrepo_enable + install_packages_extrepo_disable }}
+      register: install_packages_extrepo_probe
+      changed_when: false
+      check_mode: false
+      when: (install_packages_extrepo_enable + install_packages_extrepo_disable) | length > 0
+
+    - name: Parse extrepo repository states
+      ansible.builtin.set_fact:
+        install_packages_extrepo_states: >-
+          {{ dict(install_packages_extrepo_probe.stdout_lines | default([]) | map('split', ' ')) }}
+
+    - name: Disable extrepo repositories
+      ansible.builtin.command:
+        argv: [extrepo, disable, "{{ item }}"]
+      loop: "{{ install_packages_extrepo_disable }}"
+      when: install_packages_extrepo_states[item] == 'enabled'
+      register: install_packages_extrepo_disabled
+      changed_when: true
+
+    # A repository that fails to enable (e.g. extrepo data unreachable) only
+    # skips its own packages
+    - name: Enable extrepo repositories
+      ansible.builtin.command:
+        argv: [extrepo, enable, "{{ item }}"]
+      loop: "{{ install_packages_extrepo_enable }}"
+      when: install_packages_extrepo_states[item] != 'enabled'
+      register: install_packages_extrepo_enabled
+      changed_when: true
+      ignore_errors: true
+
+    - name: Collect repositories that failed to enable
+      ansible.builtin.set_fact:
+        install_packages_extrepo_failed: >-
+          {{ install_packages_extrepo_enabled.results | default([])
+             | selectattr('failed', 'defined') | selectattr('failed')
+             | map(attribute='item') | list }}
+
+    - name: Collect repositories whose packages cannot install now
+      ansible.builtin.set_fact:
+        # --check enables nothing, so packages of new repositories cannot resolve
+        install_packages_extrepo_unavailable: >-
+          {{ install_packages_extrepo_failed
+             + (install_packages_extrepo_enable
+                | reject('in', install_packages_extrepo_states | dict2items
+                           | selectattr('value', 'equalto', 'enabled') | map(attribute='key') | list)
+                | list if ansible_check_mode else []) }}
+
+    - name: Report packages left out by --check
+      ansible.builtin.debug:
+        msg: >-
+          Check mode: would install {{ install_packages_extrepo_packages
+                      | selectattr('registry', 'in', install_packages_extrepo_unavailable)
+                      | rejectattr('registry', 'in', install_packages_extrepo_failed)
+                      | map(attribute='name') | join(', ') }} once their repositories are enabled
+      when:
+        - ansible_check_mode
+        - install_packages_extrepo_unavailable | difference(install_packages_extrepo_failed) | length > 0
+
+    - name: Report packages skipped because their repository failed
+      ansible.builtin.debug:
+        msg: >-
+          Skipping {{ install_packages_extrepo_packages
+                      | selectattr('registry', 'in', install_packages_extrepo_failed)
+                      | map(attribute='name') | join(', ') }}:
+          extrepo could not enable {{ install_packages_extrepo_failed | join(', ') }}
+      when: install_packages_extrepo_failed | length > 0
+
+    - name: Wait for APT/dpkg to be free
+      ansible.builtin.include_role:
+        name: kwtoolset/wait_for_apt
+
+    - name: Update APT cache
+      ansible.builtin.apt:
+        update_cache: true
+        cache_valid_time: >-
+          {{ 0 if (install_packages_extrepo_enabled is changed or install_packages_extrepo_disabled is changed)
+             else install_packages_extrepo_cache_valid_time }}
+      when: install_packages_extrepo_packages | length > 0
+
+    - name: Install extrepo packages
+      ansible.builtin.apt:
+        name: "{{ item.name }}"
+        state: present
+      loop: "{{ install_packages_extrepo_packages | rejectattr('registry', 'in', install_packages_extrepo_unavailable) | list }}"
+      loop_control:
+        label: "{{ item.registry }}: {{ item.name }}"
+      ignore_errors: true

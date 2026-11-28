@@ -1,0 +1,112 @@
+---
+# tasks file for roles/kwtoolset/filter_repo_entries
+- name: Gather distribution facts
+  ansible.builtin.setup:
+    gather_subset:
+      - "!all"
+      - "!min"
+      - distribution
+  when: ansible_facts.distribution is not defined or ansible_facts.distribution_version is not defined
+
+- name: Validate {{ filter_repo_entries_label }}
+  ansible.builtin.set_fact:
+    filter_repo_entries_errors: >-
+      {%- set ns = namespace(errors=[]) -%}
+      {%- set entries = filter_repo_entries_list if filter_repo_entries_list is not none else [] -%}
+      {%- if entries is string or entries is mapping or entries is not iterable -%}
+      {%-   set ns.errors = ns.errors + [filter_repo_entries_label ~ ': must be a list'] -%}
+      {%-   set entries = [] -%}
+      {%- endif -%}
+      {%- for e in entries -%}
+      {%-   set where = filter_repo_entries_label ~ '[' ~ loop.index0 ~ ']' -%}
+      {%-   if e is not mapping -%}
+      {%-     set ns.errors = ns.errors + [where ~ ': must be a mapping'] -%}
+      {%-   else -%}
+      {%-     set unknown = e.keys() | difference(['type', 'name', 'registry', 'conditions']) -%}
+      {%-     if unknown | length > 0 -%}
+      {%-       set ns.errors = ns.errors + [where ~ ': unknown keys ' ~ unknown | join(', ')] -%}
+      {%-     endif -%}
+      {%-     if e.type | default('') not in ['registry', 'package'] -%}
+      {%-       set ns.errors = ns.errors + [where ~ ': type must be "registry" or "package"'] -%}
+      {%-     endif -%}
+      {%-     set name_pattern = filter_repo_entries_package_pattern if e.type | default('') == 'package'
+                                 else filter_repo_entries_registry_pattern -%}
+      {%-     if e.name is not defined or e.name is not string or e.name is not regex(name_pattern) -%}
+      {%-       set ns.errors = ns.errors + [where ~ ': name must be a string matching ' ~ name_pattern] -%}
+      {%-     endif -%}
+      {%-     if e.type | default('') == 'package' -%}
+      {%-       if e.registry is not defined or e.registry is not string
+                   or e.registry is not regex(filter_repo_entries_registry_pattern) -%}
+      {%-         set ns.errors = ns.errors + [where ~ ': registry must be a string matching '
+                                               ~ filter_repo_entries_registry_pattern] -%}
+      {%-       endif -%}
+      {%-     elif e.registry is defined -%}
+      {%-       set ns.errors = ns.errors + [where ~ ': registry is only valid for type "package"'] -%}
+      {%-     endif -%}
+      {%-     if e.conditions is defined -%}
+      {%-       if e.conditions is string or e.conditions is mapping or e.conditions is not iterable -%}
+      {%-         set ns.errors = ns.errors + [where ~ '.conditions: must be a list'] -%}
+      {%-       else -%}
+      {%-         for c in e.conditions -%}
+      {%-           set cwhere = where ~ '.conditions[' ~ loop.index0 ~ ']' -%}
+      {%-           if c is not mapping -%}
+      {%-             set ns.errors = ns.errors + [cwhere ~ ': must be a mapping'] -%}
+      {%-           else -%}
+      {%-             set cunknown = c.keys() | difference(['os', 'up_to', 'start_from']) -%}
+      {%-             if cunknown | length > 0 -%}
+      {%-               set ns.errors = ns.errors + [cwhere ~ ': unknown keys ' ~ cunknown | join(', ')] -%}
+      {%-             endif -%}
+      {%-             if c.os is not defined or c.os is not string or c.os | length == 0 -%}
+      {%-               set ns.errors = ns.errors + [cwhere ~ ': os must be a non-empty string'] -%}
+      {%-             endif -%}
+      {%-             for bound in ['up_to', 'start_from'] if c[bound] is defined -%}
+      {%-               if c[bound] is boolean or c[bound] is none
+                           or (c[bound] is not number and c[bound] is not regex('^[0-9]+([.][0-9]+)*$')) -%}
+      {%-                 set ns.errors = ns.errors + [cwhere ~ ': ' ~ bound ~ ' must be a version like 24.04'] -%}
+      {%-               endif -%}
+      {%-             endfor -%}
+      {%-           endif -%}
+      {%-         endfor -%}
+      {%-       endif -%}
+      {%-     endif -%}
+      {%-   endif -%}
+      {%- endfor -%}
+      {{ ns.errors }}
+
+- name: Fail on invalid {{ filter_repo_entries_label }}
+  ansible.builtin.fail:
+    msg: "{{ filter_repo_entries_errors }}"
+  when: filter_repo_entries_errors | length > 0
+
+# Each condition holds when the host runs `os` and its version is within the
+# bounds (both inclusive); an entry applies when all its conditions hold.
+# Bounds compare against the host version cut to the bound's component count,
+# so `12` matches Debian 12.x. YAML reads 26.10 as the float 26.1, so floats
+# are formatted with two decimals (Ubuntu style) before comparing.
+- name: Select {{ filter_repo_entries_label }} that apply to this host
+  ansible.builtin.set_fact:
+    "{{ filter_repo_entries_fact }}": >-
+      {%- set host_os = ansible_facts.distribution | lower -%}
+      {%- set host_parts = (ansible_facts.distribution_version | string).split('.') -%}
+      {%- set ns = namespace(selected=[], ok=true) -%}
+      {%- for e in filter_repo_entries_list | default([], true) -%}
+      {%-   set ns.ok = true -%}
+      {%-   for c in e.conditions | default([], true) -%}
+      {%-     if c.os | lower != host_os -%}
+      {%-       set ns.ok = false -%}
+      {%-     endif -%}
+      {%-     for bound in ['up_to', 'start_from'] if ns.ok and c[bound] is defined -%}
+      {%-       set limit = ('%.2f' | format(c[bound])) if c[bound] is float else (c[bound] | string) -%}
+      {%-       set host_version = host_parts[:limit.split('.') | length] | join('.') -%}
+      {%-       if bound == 'up_to' and host_version is version(limit, '>') -%}
+      {%-         set ns.ok = false -%}
+      {%-       elif bound == 'start_from' and host_version is version(limit, '<') -%}
+      {%-         set ns.ok = false -%}
+      {%-       endif -%}
+      {%-     endfor -%}
+      {%-   endfor -%}
+      {%-   if ns.ok -%}
+      {%-     set ns.selected = ns.selected + [e] -%}
+      {%-   endif -%}
+      {%- endfor -%}
+      {{ ns.selected }}

@@ -1,0 +1,13 @@
+---
+# defaults file for roles/kwtoolset/filter_repo_entries
+
+# Entries to validate and filter (see README.md for the schema)
+filter_repo_entries_list: []
+# Shown in error messages, e.g. "packages_extrepo_list.install.apt"
+filter_repo_entries_label: entries
+# Name of the fact that receives the entries that apply to this host
+filter_repo_entries_fact: filter_repo_entries_result
+# A registry name must fully match this regex
+filter_repo_entries_registry_pattern: '^[A-Za-z0-9][A-Za-z0-9._+-]*$'
+# A package name must fully match this regex (Debian package names)
+filter_repo_entries_package_pattern: '^[a-z0-9][a-z0-9.+-]+$'

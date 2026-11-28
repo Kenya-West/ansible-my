@@ -1,0 +1,37 @@
+---
+
+packages_extrepo_list_required:
+  uninstall:
+    # example:
+    # - type: registry
+    #   name: some-registry
+    #   conditions: # optional prop, works as AND condition
+    #     - os: ubuntu
+    #       up_to: 24.04 # including
+    #     - os: ubuntu
+    #       start_from: 26.04 # including
+    # or
+    # - type: package
+    #   registry: some-registry
+    #   name: some-package
+    #   conditions: # optional prop, works as AND condition
+    #     - os: ubuntu
+    #       up_to: 24.04 # including
+    #     - os: ubuntu
+    #       start_from: 26.04 # including
+    apt: []
+  install:
+    apt: []
+
+packages_extrepo_list_essentials:
+  uninstall: {}
+  install:
+    apt:
+      - type: package
+        registry: mise
+        name: mise
+        conditions:
+          - os: ubuntu
+            up_to: 24.04
+
+packages_extrepo_list: "{{ packages_extrepo_list_required | combine(packages_extrepo_list_essentials, recursive=True, list_merge='append') }}"

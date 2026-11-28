@@ -1,0 +1,7 @@
+---
+# defaults file for roles/install_packages_extrepo
+
+# Where `extrepo enable` writes extrepo_<name>.sources
+install_packages_extrepo_sources_dir: /etc/apt/sources.list.d
+# Skip `apt update` when no repository changed and the cache is this fresh (s)
+install_packages_extrepo_cache_valid_time: 3600

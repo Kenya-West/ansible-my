@@ -47,6 +47,12 @@
 - import_playbook: ../base/packages.yaml
   vars:
     packages_list: "{{ packages_list_required }}"
+- import_playbook: ../base/packages_extrepo.yaml
+  vars:
+    packages_extrepo_list: "{{ packages_extrepo_list_required }}"
+- import_playbook: ../base/packages_ppa.yaml
+  vars:
+    packages_ppa_list: "{{ packages_ppa_list_required }}"
 - import_playbook: ../base/eget.yaml
 - import_playbook: ../maintenance/copy_binaries_to_hosts.yaml
   vars:

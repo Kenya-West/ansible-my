@@ -45,6 +45,8 @@
         timeout: "{{ reconnect_timeout | default(600) }}"
 
 - import_playbook: ../base/packages.yaml
+- import_playbook: ../base/packages_extrepo.yaml
+- import_playbook: ../base/packages_ppa.yaml
 - import_playbook: ../base/eget.yaml
 - import_playbook: ../maintenance/copy_binaries_to_hosts.yaml
 - import_playbook: ../base/debget.yaml
