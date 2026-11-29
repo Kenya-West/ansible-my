@@ -7,6 +7,8 @@
 - crpc_runtime_vars: the same values as variables for the rest of the run;
 - crpc_caddy_admin / crpc_caddy_update: read and edit the users.json of the
   caddy-security local identity store (go-authcrunch 1.0.x);
+- crpc_reality_keys: the REALITY private keys of the inbounds, adopted from
+  the panel's config profiles or taken from keypairs the panel generated;
 - crpc_bcrypt_verify: check a password against a bcrypt hash.
 
 Values are written into the YAML text rather than into a parsed structure that
@@ -43,7 +45,12 @@ except ImportError:  # pragma: no cover
 PLACEHOLDER_RE = re.compile(r'^<.*>$', re.DOTALL)
 NULL_TAG = 'tag:yaml.org,2002:null'
 ZERO_TIME = '0001-01-01T00:00:00Z'
-KINDS = ('default', 'generated', 'panel_token', 'caddy_key', 'caddy_mfa', 'node_secret')
+KINDS = ('default', 'generated', 'panel_token', 'caddy_key', 'caddy_mfa', 'node_secret', 'reality_keys')
+# Kinds crpc_renew_kinds cannot renew: a new REALITY key changes the public key
+# of every client of the inbound.
+NOT_RENEWABLE = ('reality_keys',)
+# An X25519 private key as Xray and the panel write it: 32 bytes, base64url.
+X25519_KEY_RE = re.compile(r'^[A-Za-z0-9_-]{43}=?$')
 
 
 def _missing(value):
@@ -53,6 +60,8 @@ def _missing(value):
     if isinstance(value, str):
         stripped = value.strip()
         return not stripped or bool(PLACEHOLDER_RE.match(stripped))
+    if isinstance(value, (dict, list)):
+        return not value
     return False
 
 
@@ -92,7 +101,7 @@ def crpc_pending(catalog, values, kinds=None, renew_kinds=None):
     if values is None:
         values = {}
     wanted = set(kinds) if kinds else set(KINDS)
-    renew = set(renew_kinds or [])
+    renew = set(renew_kinds or []) - set(NOT_RENEWABLE)
     pending = []
     for number, entry in enumerate(catalog):
         kind = entry.get('kind')
@@ -107,6 +116,7 @@ def crpc_pending(catalog, values, kinds=None, renew_kinds=None):
             'var': var,
             'value': entry.get('value'),
             'renew': kind in renew,
+            'file': entry.get('file'),
         }
         generate = _plain(entry.get('generate') or {})
         if not entry.get('key'):
@@ -197,6 +207,29 @@ def _value_edit(text, key_node, value_node, quoted, label, force=False):
     return (value_node.start_mark.index, value_node.end_mark.index, quoted)
 
 
+def _yaml_block(var, value):
+    """`var:` and value as a YAML block, without the final newline."""
+    return yaml.safe_dump({str(var): _plain(value)}, default_flow_style=False,
+                          sort_keys=False, allow_unicode=True, width=1000).rstrip('\n')
+
+
+def _block_edit(text, key_node, value_node, block, label, force=False):
+    """(start, end, replacement) that puts a whole `var: <block>` in place of
+    an empty or placeholder top-level value."""
+    if key_node.start_mark.column != 0:
+        raise AnsibleFilterError('crpc_fill_files: %s is not at the start of a line' % label)
+    if not force and not (isinstance(value_node, yaml.ScalarNode)
+                          and (value_node.tag == NULL_TAG or _missing(value_node.value))):
+        raise AnsibleFilterError(
+            'crpc_fill_files: %s already has a value in the file; refusing to replace it' % label)
+    raw = text[value_node.start_mark.index:value_node.end_mark.index]
+    if isinstance(value_node, yaml.ScalarNode) and not raw.strip():
+        end = text.index(':', key_node.end_mark.index) + 1
+    else:
+        end = value_node.end_mark.index
+    return (key_node.start_mark.index, end, block)
+
+
 def _item_edit(text, var_value, index, key, quoted, label, force=False):
     """The edit for key of the index-th item of a block sequence."""
     if not isinstance(var_value, yaml.SequenceNode) or index >= len(var_value.value):
@@ -219,19 +252,27 @@ def _item_edit(text, var_value, index, key, quoted, label, force=False):
     return (line_end, line_end, '\n' + ' ' * column + '%s: %s' % (key, quoted))
 
 
-def crpc_fill_files(files, items, default_file):
+def crpc_fill_files(files, items, default_file, base_dir=None):
     """Fill values into the files that define their variables.
 
     files:        {path: text} of every host_vars file of the host.
-    items:        [{path: [var] | [var, index, key], value, force}]; force
-                  allows replacing a value that is set.
+    items:        [{path: [var] | [var, index, key], value, force, file,
+                  comment}]; force allows replacing a value that is set. A
+                  top-level value may be a mapping or a list: it is written as
+                  a block, in place of an empty or placeholder value, or
+                  appended. `file` is where a top-level variable no file
+                  defines is appended (default_file when unset), `comment`
+                  the comment lines written above it there.
     default_file: where a top-level variable no file defines is appended.
+    base_dir:     what an item's `file` is relative to (the host_vars
+                  directory; the directory of default_file when unset).
 
     Returns {path: new text} for the files that change. Fails when a variable
     is defined in more than one file, or when the target already holds a real
     value: the caller only fills what is missing.
     """
     texts = dict((p, t if isinstance(t, str) else str(t)) for p, t in (files or {}).items())
+    base_dir = base_dir or os.path.dirname(default_file)
     parsed = {}
 
     def keys_of(path):
@@ -244,7 +285,10 @@ def crpc_fill_files(files, items, default_file):
     for item in items:
         path = item['path']
         var = path[0]
-        quoted = _yaml_scalar(str(item['value']))
+        block = isinstance(item['value'], (dict, list))
+        if block and len(path) > 1:
+            raise AnsibleFilterError('crpc_fill_files: %s: only top-level values can be blocks' % var)
+        quoted = _yaml_block(var, item['value']) if block else _yaml_scalar(str(item['value']))
         force = bool(item.get('force'))
         label = '.'.join(str(p) for p in path)
         owners = [p for p in sorted(texts) if var in keys_of(p)]
@@ -254,11 +298,18 @@ def crpc_fill_files(files, items, default_file):
         if not owners:
             if len(path) > 1:
                 raise AnsibleFilterError('crpc_fill_files: no host_vars file defines %s' % var)
-            appends.setdefault(default_file, []).append('%s: %s\n' % (var, quoted))
+            target = os.path.join(base_dir, item['file']) if item.get('file') else default_file
+            comment = ''.join('# %s\n' % line if line else '#\n'
+                              for line in str(item.get('comment') or '').rstrip('\n').split('\n')
+                              ) if item.get('comment') else ''
+            entry = quoted + '\n' if block else '%s: %s\n' % (var, quoted)
+            appends.setdefault(target, []).append(comment + entry)
             continue
         owner = owners[0]
         key_node, value_node = keys_of(owner)[var]
-        if len(path) == 1:
+        if block:
+            edit = _block_edit(texts[owner], key_node, value_node, quoted, label, force)
+        elif len(path) == 1:
             edit = _value_edit(texts[owner], key_node, value_node, quoted, label, force)
         else:
             edit = _item_edit(texts[owner], value_node, path[1], path[2], quoted, label, force)
@@ -493,6 +544,93 @@ def crpc_totp_code(secret, timestamp=None, digits=6, period=30):
     return str(value % (10 ** int(digits))).zfill(int(digits))
 
 
+# --------------------------------------------------------------------------
+# REALITY keys
+# --------------------------------------------------------------------------
+
+def _reality_tags(profiles):
+    """The tags of the REALITY inbounds of Xray configs, in order."""
+    tags = []
+    for profile in profiles or []:
+        for inbound in (profile or {}).get('inbounds') or []:
+            stream = (inbound or {}).get('streamSettings') or {}
+            if stream.get('security') == 'reality' and inbound.get('tag') not in tags:
+                tags.append(str(inbound['tag']))
+    return tags
+
+
+def _panel_reality_keys(panel_profiles):
+    """{tag: privateKey} of the REALITY inbounds the panel's profiles hold."""
+    keys = {}
+    for profile in panel_profiles or []:
+        config = (profile or {}).get('config') or {}
+        if isinstance(config, str):
+            try:
+                config = json.loads(config)
+            except ValueError:
+                continue
+        for inbound in config.get('inbounds') or []:
+            stream = (inbound or {}).get('streamSettings') or {}
+            if stream.get('security') != 'reality':
+                continue
+            key = str((stream.get('realitySettings') or {}).get('privateKey') or '')
+            if inbound.get('tag') and X25519_KEY_RE.match(key):
+                keys.setdefault(str(inbound['tag']), key)
+    return keys
+
+
+def crpc_reality_keys(base_profiles, panel_profiles, keypairs):
+    """The value of vpn_server_remnawave_inbounds_private_keys.
+
+    base_profiles:  vpn_server_remnawave_config_profiles_base ({inbounds}).
+    panel_profiles: the config profiles the panel holds (GET /api/config-profiles).
+    keypairs:       [{privateKey, publicKey}] the panel generated
+                    (GET /api/system/tools/x25519/generate).
+
+    Every REALITY tag of the base profiles gets the key the panel holds for it,
+    else the key most of its derived inbounds (<tag>_<suffix>) hold, else a new
+    one. A derived inbound holding a key other than its base tag's is listed
+    too, so the panel keeps it. `common`, the key of a base tag added later, is
+    always new.
+
+    Returns {value: {common, specific: [{id, privateKey}]}, adopted: [tags],
+    generated: [tags]}.
+    """
+    panel_keys = _panel_reality_keys(_plain(panel_profiles))
+    pool = [str(k.get('privateKey') or '') for k in _plain(keypairs) or []]
+    pool = [k for k in pool if X25519_KEY_RE.match(k) and k not in panel_keys.values()]
+    base_tags = _reality_tags(_plain(base_profiles))
+    if len(pool) < len(base_tags) + 1:
+        raise AnsibleFilterError('crpc_reality_keys: the panel gave %d usable keypairs, %d are needed'
+                                 % (len(pool), len(base_tags) + 1))
+    pool.reverse()
+    specific, adopted, generated = [], [], []
+    for tag in base_tags:
+        derived = sorted(t for t in panel_keys if t.startswith(tag + '_'))
+        if tag in panel_keys:
+            key = panel_keys[tag]
+        elif derived:
+            # The key most derived inbounds hold; the first one on a tie.
+            held = [panel_keys[t] for t in derived]
+            key = max(held, key=lambda k: (held.count(k), -held.index(k)))
+        else:
+            key = None
+        if key:
+            adopted.append(tag)
+        else:
+            key = pool.pop()
+            generated.append(tag)
+        specific.append({'id': tag, 'privateKey': key})
+        for t in derived:
+            if panel_keys[t] != key:
+                specific.append({'id': t, 'privateKey': panel_keys[t]})
+                adopted.append(t)
+    common = pool.pop()
+    generated.append('common')
+    return {'value': {'common': common, 'specific': specific},
+            'adopted': adopted, 'generated': generated}
+
+
 class FilterModule(object):
     """Filters of configure_remnawave_panel_credentials."""
 
@@ -506,4 +644,5 @@ class FilterModule(object):
             'crpc_caddy_update': crpc_caddy_update,
             'crpc_totp_uri': crpc_totp_uri,
             'crpc_totp_code': crpc_totp_code,
+            'crpc_reality_keys': crpc_reality_keys,
         }

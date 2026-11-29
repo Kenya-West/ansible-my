@@ -21,6 +21,12 @@
 - name: Set the portal admin and create the missing caddy API keys
   ansible.builtin.include_tasks: caddy.yml
 
+# Last: the panel is reached from the controller with the API token, and
+# through caddy-security with its key, both of which may be new by now.
+- name: Fill the missing REALITY keys
+  ansible.builtin.include_tasks: reality_keys.yml
+  when: _crpc_jwt | length > 0
+
 - name: Report what was filled
   ansible.builtin.debug:
     msg: >-

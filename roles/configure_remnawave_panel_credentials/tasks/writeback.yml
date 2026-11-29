@@ -2,7 +2,8 @@
 # Write values into the host's host_vars files and make them the values of
 # the rest of the run.
 #
-# Input: _crpc_fill  [{path: [var] | [var, index, key], value}]
+# Input: _crpc_fill  [{path: [var] | [var, index, key], value, force, file,
+#                     comment}] (see crpc_fill_files in filter_plugins/crpc.py)
 
 - name: Find the host_vars files of the host
   ansible.builtin.find:
@@ -18,7 +19,7 @@
   ansible.builtin.set_fact:
     _crpc_new_files: >-
       {{ dict(_crpc_paths | zip(query('ansible.builtin.file', *_crpc_paths, rstrip=false)))
-         | crpc_fill_files(_crpc_fill, crpc_host_vars_dir ~ '/' ~ crpc_default_file) }}
+         | crpc_fill_files(_crpc_fill, crpc_host_vars_dir ~ '/' ~ crpc_default_file, crpc_host_vars_dir) }}
   vars:
     _crpc_paths: "{{ _crpc_hv_find.files | map(attribute='path') | sort }}"
   no_log: true

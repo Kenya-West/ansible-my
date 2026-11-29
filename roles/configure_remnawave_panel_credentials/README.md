@@ -58,6 +58,19 @@ set, and replaces their values. `configure_remnawave_panel_reset` uses
 `[panel_token, node_secret]` after it wipes the database those values lived
 in.
 
+   - **REALITY private keys** (`vpn_server_remnawave_inbounds_private_keys`,
+     last, from the controller through the public panel address with the
+     Ansible API token): every REALITY tag of
+     `vpn_server_remnawave_config_profiles_base` gets the key the panel's config
+     profiles already hold for it (or for most of its derived `<tag>_<suffix>`
+     inbounds), else a new one from `GET /api/system/tools/x25519/generate`;
+     `common` is always new. Written as a whole to
+     `vpn_server_remnawave/inbounds_private_keys.yaml`. Never renewed: a new
+     key changes the public key of every client. `tasks_from: reality_keys`
+     runs it alone, with `crpc_reality_panel`; the `remnawave_generate_*`
+     playbooks do so before they build their model, and in check mode use the
+     keys without writing them.
+
 Bot entries (`vpn_server_remnawave_tgbot_*_settings` items) are handled
 only once the item's `bot_token` is real.
 
@@ -82,7 +95,7 @@ Variables
 
 | Variable | Default | Description |
 | --- | --- | --- |
-| `crpc_catalog` | see `defaults/main.yml` | The credentials: variable, kind (`default`, `generated`, `panel_token`, `caddy_key`, `node_secret`) and how to make it. |
+| `crpc_catalog` | see `defaults/main.yml` | The credentials: variable, kind (`default`, `generated`, `panel_token`, `caddy_key`, `caddy_mfa`, `node_secret`, `reality_keys`) and how to make it. |
 | `crpc_skip_vars` | `[]` | Catalog variables to leave alone on this host. |
 | `crpc_renew_kinds` | `[]` | Kinds to issue again even when set. |
 | `crpc_mfa_label` / `crpc_mfa_issuer` | `AUTHP:<email>` / `AUTHP` | Label and issuer of the otpauth URI. |
@@ -92,4 +105,6 @@ Variables
 | `crpc_token_expires_days` | `36500` | Lifetime of new panel API tokens. |
 | `crpc_panel_domain` | `domains_keys.remnawave` | Public address the caddy keys are checked against. |
 | `crpc_caddy_users_file` | `<panel project>/users/users.json` | The portal's identity store. |
+| `crpc_reality_panel` | public panel URL, Ansible API token, caddy key | How the REALITY keys are read from the controller. |
+| `crpc_reality_keys_file` | `vpn_server_remnawave/inbounds_private_keys.yaml` | Where the REALITY keys are written when no file defines them. |
 | `crpc_special_chars` | `-=+!#()[]` | Special characters of generated passwords (no `$`: compose env files interpolate it). |
