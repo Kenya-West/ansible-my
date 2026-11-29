@@ -10,6 +10,13 @@
 # The rules are kept in sync with the published ports: they carry a comment
 # marker, and marked rules whose port is no longer published are deleted.
 # Rules without the marker (other roles use the same subnet) are never touched.
+#
+# Port 443 is in the list on every HTTPS host, whoever publishes it: Caddy with
+# caddy_occupy_HTTPS, the Remnawave node (Xray) otherwise. On a node, the
+# node's own outbound reaching a site of this host (a client whose traffic
+# exits here) dials the public IP:443 from the caddy network, and goes Xray →
+# cover → Caddy like any outside client. The rule only lets the packets in;
+# it publishes nothing, so Caddy still gets 443 only with caddy_occupy_HTTPS.
 - name: Work out the hairpin UFW ports that should exist
   ansible.builtin.set_fact:
     install_vpn_caddy_caddy_hairpin_ports_desired: >-
@@ -17,7 +24,7 @@
         (
           (
             caddy_external_ports_allowlist
-            + (['443:443'] if caddy_occupy_HTTPS | default(false) | bool else [])
+            + ([] if caddy_http_only | default(false) | bool else ['443:443'])
           )
           | map('string')
           | map('split', ':')
