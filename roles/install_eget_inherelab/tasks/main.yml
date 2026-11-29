@@ -4,12 +4,34 @@
 - name: Run check_eget.yml to determine if eget is installed and if it is the inherelab fork
   ansible.builtin.include_tasks: check_eget.yml
 
+# rc 1: an x86_64 CPU without AVX
+- name: Check whether the CPU can run the latest eget build
+  ansible.builtin.shell:
+    cmd: test "$(uname -m)" != x86_64 || grep -qw avx /proc/cpuinfo
+  register: eget_cpu_check
+  changed_when: false
+  failed_when: eget_cpu_check.rc not in [0, 1]
+
+- name: Choose the eget release (empty means latest)
+  ansible.builtin.set_fact:
+    eget_inherelab_release: >-
+      {{ eget_inherelab_version
+         or (eget_inherelab_version_without_avx if eget_cpu_check.rc == 1 else '') }}
+
+- name: Decide whether eget has to be installed
+  ansible.builtin.set_fact:
+    eget_inherelab_needs_install: >-
+      {{ not eget_installed_inherelab
+         or (eget_inherelab_release | length > 0
+             and ('Version: ' ~ (eget_inherelab_release | regex_replace('^v', '')) ~ ' ')
+                 not in eget_help_verbose.stdout) }}
+
 - name: Copy eget installation script to /tmp/
   ansible.builtin.copy:
     src: files/scripts/install.sh
     dest: /tmp/eget.sh
     mode: "0755"
-  when: eget_installed.rc != 0 or eget_installed_inherelab == false
+  when: eget_inherelab_needs_install
 
 - name: Run eget.sh to install eget
   ansible.builtin.shell:
@@ -17,8 +39,9 @@
   environment:
     NO_COLOR: "1"
     EGET_INSTALL_DIR: "{{ eget_location_bin }}"
+    EGET_VERSION: "{{ eget_inherelab_release }}"
   register: eget_install_script_result
-  when: eget_installed.rc != 0 or eget_installed_inherelab == false
+  when: eget_inherelab_needs_install
 
 - name: Check if eget binary exists in user directory
   ansible.builtin.stat:
@@ -67,6 +90,17 @@
     - eget_install_script_result is succeeded
     - eget_install_script_result.rc == 0
 
+- name: Assert that the installed eget runs
+  ansible.builtin.assert:
+    that:
+      - eget_installed_inherelab
+    fail_msg: >-
+      The installed eget does not work: `eget --help --verbose` returned rc
+      {{ eget_help_verbose.rc | default('none, eget is not in PATH') }}
+      (-4 means the CPU cannot run this build: set eget_inherelab_version to an
+      older release).
+  when: eget_install_script_result is not skipped
+
 - name: Run eget to update itself
   become: true
   become_user: root
@@ -78,6 +112,8 @@
   register: eget_update_result
   failed_when: false
   when:
+    # A pinned release must stay as it is
+    - eget_inherelab_release | length == 0
     - eget_install_script_result is skipped
     - eget_installed is not skipped
     - eget_installed is succeeded

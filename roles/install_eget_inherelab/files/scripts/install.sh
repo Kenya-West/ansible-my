@@ -29,7 +29,12 @@ case "$arch" in
 esac
 
 asset="$bin-$os-$arch.tar.gz"
-url="https://github.com/$repo/releases/latest/download/$asset"
+# EGET_VERSION: a release tag such as v1.15.2; empty means the latest release
+if [ -n "${EGET_VERSION:-}" ]; then
+  url="https://github.com/$repo/releases/download/$EGET_VERSION/$asset"
+else
+  url="https://github.com/$repo/releases/latest/download/$asset"
+fi
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT INT TERM
 

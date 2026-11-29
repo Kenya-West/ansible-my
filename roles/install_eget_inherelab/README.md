@@ -11,7 +11,11 @@ Any pre-requisites that may not be covered by Ansible itself or the role should 
 Role Variables
 --------------
 
-A description of the settable variables for this role should go here, including any variables that are in defaults/main.yml, vars/main.yml, and any variables that can/should be set via parameters to the role. Any variables that are read from other roles and/or the global scope (ie. hostvars, group vars, etc.) should be mentioned here as well.
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `eget_inherelab_version` | `""` | Release tag to install. Empty: the latest release, kept up to date with `eget update`. A set tag is installed as is and never self-updated. |
+| `eget_inherelab_version_without_avx` | `v1.15.2` | Used instead of the latest release on x86_64 CPUs without AVX, where the amd64 builds from v1.16.0 on crash with SIGILL. Set it to `""` to try the latest release again. |
+| `eget_inherelab_timeout_seconds` | `45` | Time limit for the install script and for `eget update` / `eget install`. |
 
 Dependencies
 ------------
