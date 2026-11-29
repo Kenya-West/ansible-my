@@ -1,0 +1,6 @@
+# Private Caddy is the HTTP origin, not the public TLS endpoint. It listens
+# on every published host interface; restrict access at the network boundary.
+caddy_http_only: true
+
+# The public-IP UFW hairpin rule does not apply to a private origin.
+install_vpn_caddy_caddy_ufw_hairpin: false

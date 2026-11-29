@@ -7,8 +7,10 @@
     src: "{{ copy_files_templating_temp_dir.path }}/"
     dest: "{{ path.dest }}/"
     ssh_connection_multiplexing: true
+    # synchronize runs rsync on the controller itself. Do not delegate this
+    # task: that would hide the destination's SSH options (e.g. ProxyJump).
+    use_ssh_args: true
     rsync_opts: "{{ copy_files_templating_rsync_opts }}"
-  delegate_to: localhost
   register: copy_files_templating_sync_result
   ignore_errors: "{{ (copy_files_templating_sync_attempt | default(1) | int) < (copy_files_templating_sync_retries | int) }}"
 

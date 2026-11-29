@@ -1,6 +1,6 @@
 ---
 - name: Disable suspend after lid close
-  hosts: local_devices
+  hosts: keep_running_on_lid_close
   become: true
   become_user: root
 

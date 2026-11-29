@@ -7,11 +7,13 @@
     src: "{{ eget_cache_dir }}/binaries/"
     dest: "{{ eget_host_bin_dir }}/"
     ssh_connection_multiplexing: true
+    # synchronize runs rsync on the controller itself. Do not delegate this
+    # task: that would hide the destination's SSH options (e.g. ProxyJump).
+    use_ssh_args: true
     rsync_opts:
       - "--chmod=F0755"
       # --archive would otherwise set the mtime of {{ eget_host_bin_dir }} itself.
       - "--omit-dir-times"
-  delegate_to: localhost
   register: eget_sync_result
   ignore_errors: "{{ (eget_sync_attempt | default(1) | int) < (eget_sync_retries | int) }}"
 

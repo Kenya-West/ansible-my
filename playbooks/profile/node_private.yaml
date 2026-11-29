@@ -1,0 +1,24 @@
+---
+# Deploy projects to a private node added by add_host_private.yaml, after
+# playbooks/profile/bootstrap_minimal.yaml. Always limit the run to the host.
+# This profile does not configure public DNS, TLS, VPN services or a relay.
+
+# Keep laptops running when the lid closes (opt-in group keep_running_on_lid_close).
+- import_playbook: ../bootstrap/disabled_suspend_after_lid_close.yaml
+
+# Caddy in plain HTTP (private_caddy, a child of caddy).
+- import_playbook: ../reverse_proxy/caddy.yaml
+
+# Optional analytics and monitoring.
+- import_playbook: ../observability/node/node_exporter.yaml
+- import_playbook: ../observability/node/fail2ban_exporter.yaml
+- import_playbook: ../observability/node/logporter.yaml
+- import_playbook: ../observability/node/docker_exporter.yaml
+- import_playbook: ../observability/node/vector.yaml
+- import_playbook: ../observability/node/pushgateway.yaml
+
+# Optional backup tools.
+- import_playbook: ../backup/node/rclone.yaml
+- import_playbook: ../backup/node/postgres.yaml
+- import_playbook: ../backup/node/mongodb.yaml
+- import_playbook: ../backup/node/restic.yaml

@@ -6,5 +6,19 @@
   vars:
     setup_inventory_add_host_files: "{{ setup_node_inventory_files }}"
     setup_inventory_add_host_name: "{{ initial_configure_host_hostname }}"
-    setup_inventory_add_host_address: "{{ initial_configure_host_ip_address }}"
+    setup_inventory_add_host_address: "{{ setup_node_connection_address }}"
+    setup_inventory_add_host_port: "{{ initial_configure_host_ssh_port | default(none) if setup_node_private | bool else none }}"
     setup_inventory_add_host_groups: "{{ setup_node_groups }}"
+
+# Ensure custom inventories also target the new private origin in Caddy plays.
+# The preceding task already backed up the inventory files.
+- name: Make private_caddy a child of caddy in the selected inventory files
+  community.general.ini_file:
+    path: "{{ item }}"
+    section: caddy:children
+    option: private_caddy
+    allow_no_value: true
+  loop: "{{ setup_node_inventory_files }}"
+  when:
+    - setup_node_private | bool
+    - "'private_caddy' in setup_node_groups"

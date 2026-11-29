@@ -254,6 +254,17 @@ Look for wiki to start with.
 
 You need to run the playbooks split in 3 steps to prepare a server with all components. [Look for wiki](https://github.com/Kenya-West/ansible-my/wiki/Run-VPS-prepare) to start with.
 
+### Private node setup
+
+Use [`playbooks/ansible/node/add_host_private.yaml`](playbooks/ansible/node/add_host_private.yaml)
+for a LAN device or a VPS that will serve as a private HTTP origin. The
+controller must already have SSH access, directly, through a forwarded port,
+or via a jump host. Use `playbooks/profile/bootstrap_minimal.yaml` and then
+`playbooks/profile/node_private.yaml`, both limited to the new host. See the
+[private node setup notes](roles/setup/node/README.md#private-hosts) for SSH,
+firewall, and monitoring requirements. The wizard does not set up public DNS,
+TLS, or a relay.
+
 ### Analytics node setup
 
 TBD

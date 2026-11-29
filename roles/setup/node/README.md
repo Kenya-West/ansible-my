@@ -8,8 +8,8 @@ playbooks) before; that playbook is now only its launcher.
 Servers (`analytics_server`, `vpn_server_remnawave`, `backup_restic_server`,
 `matrix_server`) are added by `setup/server`, which also writes their secrets.
 
-What it does
-------------
+What the public wizard does
+---------------------------
 
 1. Looks at what the inventory already holds: the hostnames (from
    `host_vars/` and the inventory), the addresses in use, the base domains
@@ -55,39 +55,94 @@ What it does
 
 Nothing is written when `host_vars/<hostname>/` already exists.
 
-A host on a local network
--------------------------
+Private hosts
+-------------
 
-`playbooks/ansible/node/add_host_local.yaml` runs the role with
-`setup_node_local: true`, for a laptop or a home server:
+Use `playbooks/ansible/node/add_host_private.yaml` for a LAN device or a VPS
+that will serve as a private HTTP origin. Not having a dedicated IPv4 is
+neither a requirement nor proof that the controller can reach the host.
+The private wizard does not configure a relay. If the node itself should
+handle public TLS, Cloudflare DNS or Remnawave, use the public workflow for
+an IPv4 origin. The public wizard still expects IPv4; a public IPv6-only
+origin is not the same as a private HTTP origin and is not covered here.
 
-- the hostname is asked whole (`kw-laptop`), not built from provider, country
-  and index; the country is still asked and written to
-  `0_all/0_country.yaml` as `country_code`, overriding the one
-  `group_vars/all` derives from the hostname;
-- its own domain is `<hostname>.<suffix>` (`local` by default, resolved
-  through mDNS), with no DNS record: the host joins `general_vps_prepare` and
-  `local_caddy`, never `domain_management` or `vpn_caddy` (the Remnawave panel
-  publishes every `vpn_caddy` host as a node). `local_devices`,
-  `backup_restic_node` and `analytics_node` are offered;
-- no provider, account or billing is asked, and `0_all/3_infrastructure.yaml`
-  is not written;
-- a host it relates to is required: Caddy resolves its analytics server
-  through it.
+- Enter the complete inventory hostname (`kw-ubuntu-1`, `nat-vps-1`) and
+  country. The role writes `country_code` explicitly and skips provider and
+  billing metadata. It sets `domains_keys.main` to `<hostname>.<suffix>` but
+  creates neither DNS nor mDNS records. The default suffix, `local`, is for
+  mDNS on a LAN; for a VPS use an appropriate internal suffix if you need DNS.
+- The wizard adds `general_vps_prepare` and `private_caddy`, a child of
+  `caddy`, and leaves out `domain_management` and `vpn_caddy`. Optional groups
+  default to none. Select `keep_running_on_lid_close` only on laptops that
+  should keep running with the lid closed. Backups and exporters are separate
+  opt-ins.
+- Pick an `analytics_server` as the default relation: Caddy reads its scrape
+  credentials from inventory. That lookup neither connects to the server nor
+  makes the new origin reachable from it. Before enabling monitoring, verify
+  name resolution, routing, ports and scheme from the monitoring server.
+  The direct Prometheus Caddy and node exporter targets use `domains_keys.main`,
+  not the SSH endpoint.
 
-`group_vars/local_caddy` sets `caddy_http_only`: Caddy turns `auto_https`
-off and serves one `http://` site, so every container labelled with
-`caddy_site_address` answers on port 80 at any address of the host (LAN,
-localhost). Prepare the host with `playbooks/profile/bootstrap.yaml`, then
-`playbooks/profile/node_local.yaml`.
+### SSH and bootstrap
 
-Unattended:
+`ssh_address` is a bare IPv4 address, IPv6 address or DNS name. `ssh_port`
+(default `22`) is the port the controller dials. A VPS behind NAT might use
+`ssh.provider.example:22051` even though the guest still listens on `22`.
+Two nodes can share the external address if their forwarded ports differ.
+For a jump host, use the destination reachable from the jump host and add
+`ansible_ssh_common_args: '-o ProxyJump=jumpuser@bastion.example'` to the
+new host's `host_vars/<hostname>/0_all/` in a separate YAML file. The wizard
+records the endpoint; it does not create a route, port forward or bastion.
+It also cannot distinguish overlapping private addresses behind different
+bastions; use distinct SSH aliases for those endpoints.
 
-    ansible-playbook -i inventory/production.ini playbooks/ansible/node/add_host_local.yaml \
+Use `playbooks/bootstrap/users.yaml` and `playbooks/bootstrap/keys.yaml`
+first if the configured public key does not work. Limit both to the new
+host. Prompt with `--ask-pass --ask-become-pass` as needed; do not save the
+password in inventory. If password-based become times out on Ubuntu 26.04
+with `sudo-rs`, check whether `/usr/bin/sudo.ws` is installed. If so, use
+`-e ansible_become_exe=/usr/bin/sudo.ws` for that initial connection rather
+than changing the system-wide sudo alternative.
+
+Before running `playbooks/profile/bootstrap_minimal.yaml`, verify a **fresh**
+public-key login and `sudo -n id -u` returning `0` (rsync runs noninteractively).
+Keep console access: bootstrap restarts SSH, disables password login, and
+can reboot. Check the hardening role's `ssh_server_ports` and `ssh_listen_to`
+against the guest's actual listener, not against `ansible_port`. For an
+IPv6-only SSH path, explicitly retain an IPv6 listener (e.g.
+`ssh_listen_to: ['::']`, `network_ipv6_enable: true`) and verify package
+mirrors and registries are reachable from the guest. Use a DHCP reservation
+or stable DNS for a LAN address that must survive a reboot.
+
+### Deployment and ingress
+
+After bootstrap, run `playbooks/profile/node_private.yaml`, again with
+`--limit <hostname>`. Caddy serves plain HTTP without a hostname requirement.
+By default Docker publishes port 80 on all interfaces. The standalone UFW
+and UFW Docker plays target `vpn_caddy`, not private hosts. Restrict the
+published port to the intended network or proxy using a Docker-aware
+firewall or provider network policy; do not assume UFW alone filters it.
+For a proxied VPS, provision the proxy's route to the origin and public DNS
+and TLS separately. The SSH port forward does not forward HTTP.
+
+`playbooks/profile/all_minimal.yaml` can bootstrap and deploy Caddy on the
+same host; public DNS, VPN and UFW Docker steps skip it. It does not run all
+of the optional tasks in `node_private.yaml`, and opting into `analytics_node`
+also selects the shared certificate-copy play in `all_minimal.yaml`. Prefer
+`node_private.yaml` for a private origin with optional services.
+
+Unattended examples (use staging; the playbook writes the selected inventory):
+
+    ansible-playbook -i inventory/staging.ini playbooks/ansible/node/add_host_private.yaml \
       -e prompting_engine_interactive=false \
-      -e '{"setup_node_prompt_answers": {"local_hostname": "kw-laptop", "country_code": "ru",
-           "ip_address": "192.168.1.50", "groups": ["local_devices"],
-           "default_relation_host_choice": "play2go-nl-3"}}'
+      -e '{"setup_node_prompt_answers": {"private_hostname": "kw-ubuntu-1", "country_code": "ru",
+           "ssh_address": "192.168.1.210", "default_relation_host_choice": "hostvds-hk-1"}}'
+
+    ansible-playbook -i inventory/staging.ini playbooks/ansible/node/add_host_private.yaml \
+      -e prompting_engine_interactive=false \
+      -e '{"setup_node_prompt_answers": {"private_hostname": "nat-vps-1", "country_code": "de",
+           "ssh_address": "ssh.provider.example", "ssh_port": 22051, "private_domain": "internal.example",
+           "default_relation_host_choice": "hostvds-hk-1"}}'
 
 A domain outside Cloudflare
 --------------------------
@@ -199,9 +254,9 @@ Role variables
 
 | Variable | Default | Description |
 | --- | --- | --- |
-| `setup_node_local` | `false` | A host on a local network: free hostname, country written as `country_code`, local domain suffix, no DNS, no billing. |
-| `setup_node_local_domain_default` | `local` | Suffix of a local host's own domain offered at the prompt. |
-| `setup_node_templates_skip` | `3_infrastructure.yaml.j2` (local) or `0_country.yaml.j2` | Files of this role's `templates/host/0_all/` not written. |
+| `setup_node_private` | `false` | Private HTTP origin: free hostname, explicit `country_code`, internal suffix, no public DNS or billing setup. |
+| `setup_node_private_domain_default` | `local` | Internal domain suffix offered at the prompt. |
+| `setup_node_templates_skip` | `3_infrastructure.yaml.j2` (private) or `0_country.yaml.j2` | Files of this role's `templates/host/0_all/` not written. |
 | `setup_node_inventory_dir` | directory of the inventory the play runs with, else `inventory/` of the project | Where `host_vars/` lives. |
 | `setup_node_inventory_files` | the `.ini` files of `ansible_inventory_sources` | Inventory files that get the host. |
 | `setup_node_groups_required` | `general_vps_prepare`, `domain_management` | Groups every host joins. |
@@ -221,7 +276,7 @@ and `initial_configure_host_default_relation_host` for the templates.
 Templates
 ---------
 
-- `host/0_all/0_country.yaml.j2`: `country_code`, for a local host only.
+- `host/0_all/0_country.yaml.j2`: `country_code`, for a private host only.
 - `host/0_all/1_domains.yaml.j2`: for a `vpn_caddy` host, `domains_node`
   with location indexes, and `base_domains` when the selection is not the
   panel's first entry; for any other,
