@@ -142,6 +142,31 @@ prevention, connector-owned fields, manual reconciliation, isolated account
 failures and safe reports. Isolated Ansible CLI tests verify the partial report
 is printed before failing and that validation failures remain private/fatal.
 
+## Connector credentials
+
+`accounts.<a>.connection.credentials` keys, sent as the infra-billing account
+fields of the same name in camelCase: `token`, `username`, `password`,
+`totp_secret`, `api_password`, `secret_key`, `account_id`, `project_name`,
+`panel_id`, `email`, `web_password`. `connection.api_url` becomes `baseUrl`.
+`connection.driver` accepts the connector kinds of infra-billing 0.60.0.
+
+A new account needs `token`, except:
+
+| Driver | Needed to create an account |
+|---|---|
+| `billmgr`, `hostbill` | `api_url`, `username`, `password` |
+| `beget`, `doubleservers`, `hostvds`, `tubehosting` | `username`, `password` |
+| `selectel` | `account_id`, `username`, `password` |
+| `porkbun`, `spaceship`, `aws` | `token`, `secret_key` |
+| `4vps` | `panel_id`, `token` |
+
+HostVDS (`driver: hostvds`): `username` and `password` are the OpenStack user
+from the panel's API tab. `api_url` is optional and picks the brand:
+`https://hostvds.com` (default) or `https://cloudcore.ru`, nothing else. The website sign-in
+(`email` with `web_password`, plus `totp_secret` if it uses 2FA) is optional,
+adds the balance and payment history, and must be declared as a pair. No other
+driver accepts `email` or `web_password`.
+
 ## Provider identities
 
 `infra_providers` is the single source for both connections and infra-billing API
