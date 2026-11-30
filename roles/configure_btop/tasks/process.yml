@@ -1,60 +1,49 @@
 ---
-# tasks file for roles/configure_btop
+# The folder depends on the snap revision: ~/snap/btop/common/.config/btop since
+# revision 1090, ~/snap/btop/<revision>/.config/btop before it. Asking inside the
+# snap gives the right one, creates ~/snap/btop and needs no terminal.
+- name: Find the btop config directory of {{ item.user }}
+  become: "{{ item.become | default(false) }}"
+  become_user: "{{ item.become_user | default(omit) }}"
+  ansible.builtin.command:
+    argv:
+      - snap
+      - run
+      - --shell
+      - btop
+      - -c
+      - printf %s "${XDG_CONFIG_HOME:-$HOME/.config}/btop"
+    expand_argument_vars: false
+  register: configure_btop_dir
+  changed_when: false
+  failed_when: configure_btop_dir.rc != 0 or not configure_btop_dir.stdout.startswith('/')
+
 - name: Remove btop config files in $HOME if it exists
   become: "{{ item.become | default(false) }}"
   become_user: "{{ item.become_user | default(omit) }}"
   ansible.builtin.file:
-    path: "{{ item.path }}"
+    path: "{{ configure_btop_dir.stdout }}"
     state: absent
   when: remove_home_config | default(configure_btop_remove_home_config)
 
-- name: Launch btop with PTY
+- name: Ensure the btop config directory exists
   become: "{{ item.become | default(false) }}"
   become_user: "{{ item.become_user | default(omit) }}"
-  ansible.builtin.shell: |
-    script -q -c "timeout 5 btop" /dev/null || true
-  when: configure_btop_path.stdout != ""
-  ignore_errors: true
-
-- name: Wait for snap current directory
-  become: "{{ item.become | default(false) }}"
-  become_user: "{{ item.become_user | default(omit) }}"
-  ansible.builtin.wait_for:
-    path: "{{ item.path }}"
-    state: present
-    timeout: 3
-  register: configure_btop_snap_dir
-
-- name: Get Snap current revision for btop
-  ansible.builtin.shell: snap list btop | awk 'NR==2 {print $3}'
-  register: configure_btop_snap_revision_raw
-  changed_when: false
-  when: configure_btop_snap_dir is succeeded or configure_btop_snap_dir_root is succeeded
-  failed_when: configure_btop_snap_revision_raw.stdout == ""
-- name: Set Snap current revision for btop
-  ansible.builtin.set_fact:
-    configure_btop_snap_revision: "{{ configure_btop_snap_revision_raw.stdout | int }}"
-  when: configure_btop_snap_revision_raw.stdout != ""
-
-- name: Check that btop snap revision directory exists, fail if not
-  become: "{{ item.become | default(false) }}"
-  become_user: "{{ item.become_user | default(omit) }}"
-  ansible.builtin.stat:
-    path: "/home/{{ standard_user }}/snap/btop/{{ (configure_btop_snap_revision | default('current')) | string }}"
-  register: configure_btop_snap_revision_dir
-  failed_when: not configure_btop_snap_revision_dir.stat.exists and (configure_btop_snap_dir is succeeded)
+  ansible.builtin.file:
+    path: "{{ configure_btop_dir.stdout }}"
+    state: directory
+    mode: "0755"
 
 - name: Set facts for template file
   ansible.builtin.set_fact:
     btop_theme: "{{ item.project_vars.theme | default('dracula.theme') }}"
-    btop_snap_revision: "{{ configure_btop_snap_revision | default('current') }}"
 
 - name: Copy config to user
   become: "{{ item.become | default(false) }}"
   become_user: "{{ item.become_user | default(omit) }}"
   ansible.builtin.template:
     src: "{{ source_path }}/btop.conf.j2"
-    dest: "{{ item.path }}/btop.conf"
+    dest: "{{ configure_btop_dir.stdout }}/btop.conf"
     owner: "{{ item.user }}"
     group: "{{ item.user }}"
     mode: "0775"
