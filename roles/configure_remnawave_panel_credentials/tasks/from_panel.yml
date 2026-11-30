@@ -1,0 +1,44 @@
+---
+# The values of the panel's host_vars that the panel itself holds, filled when
+# they are missing (undefined, empty or an <angle bracket> placeholder):
+#   - reality_keys.yml   vpn_server_remnawave_inbounds_private_keys and
+#                        vpn_server_remnawave_xray_reality_password;
+#   - service_user.yml   service_user_id (and
+#                        vpn_server_remnawave_service_user_name).
+# The panel is reached from the controller (crpc_api_panel). Check mode writes
+# nothing but sets what it would write for the rest of the run, so a --check
+# of the setup can go on with it.
+#
+# The post-install phase (main.yml) runs it last, and
+# configure_remnawave_panel_generate_setup runs it on its own
+# (tasks_from: from_panel) before it builds its model.
+#
+# Input: crpc_api_panel  {panel_url, token, api_key, validate_certs, timeout}
+
+- name: List the values the panel holds that host_vars lack
+  ansible.builtin.include_tasks: pending.yml
+  vars:
+    _crpc_kinds: [reality_keys, reality_password, service_user]
+
+- name: Read them from the panel
+  when: _crpc_pending | length > 0
+  block:
+    - name: Check that the panel can be reached with an API token
+      ansible.builtin.assert:
+        that:
+          - crpc_api_panel.token | default('') | length > 0
+          - crpc_api_panel.token is not match('^<.*>$')
+        fail_msg: >-
+          {{ _crpc_pending | map(attribute='label') | join(', ') }} must be read
+          from the panel, and vpn_server_remnawave_api_token is not set. Run
+          playbooks/anti_censorship/server/remna.yaml --tags credentials first:
+          it creates the token and fills these too.
+        quiet: true
+
+    - name: Fill the REALITY keys and password
+      ansible.builtin.include_tasks: reality_keys.yml
+      when: _crpc_pending | selectattr('kind', 'in', ['reality_keys', 'reality_password']) | list | length > 0
+
+    - name: Fill the service user
+      ansible.builtin.include_tasks: service_user.yml
+      when: _crpc_pending | selectattr('kind', 'eq', 'service_user') | list | length > 0

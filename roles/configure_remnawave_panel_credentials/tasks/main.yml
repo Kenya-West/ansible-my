@@ -23,8 +23,8 @@
 
 # Last: the panel is reached from the controller with the API token, and
 # through caddy-security with its key, both of which may be new by now.
-- name: Fill the missing REALITY keys
-  ansible.builtin.include_tasks: reality_keys.yml
+- name: Fill the REALITY keys and password and the service user from the panel
+  ansible.builtin.include_tasks: from_panel.yml
   when: _crpc_jwt | length > 0
 
 - name: Report what was filled

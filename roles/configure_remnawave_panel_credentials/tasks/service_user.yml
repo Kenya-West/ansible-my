@@ -1,0 +1,89 @@
+---
+# service_user_id, when missing: the VLESS UUID of the panel user the chain
+# outbounds authenticate as, crpc_service_user_name. It is adopted when the
+# panel has that user, else the user is created: unlimited, tagged
+# crpc_service_user_tag, in every internal squad the panel has now. A squad
+# made later needs the user added (remnawave_verify.yaml reports it).
+# vpn_server_remnawave_service_user_name is written too when it was empty, so
+# verify checks the user and the squad sync leaves it alone.
+#
+# Included by from_panel.yml.
+
+- name: Look for the service user {{ crpc_service_user_name }}
+  kenyawest.remnawave.user_info:
+    panel_url: "{{ crpc_api_panel.panel_url }}"
+    token: "{{ crpc_api_panel.token }}"
+    api_key: "{{ crpc_api_panel.api_key | default('') }}"
+    validate_certs: "{{ crpc_api_panel.validate_certs | default(true) }}"
+    timeout: "{{ crpc_api_panel.timeout | default(30) }}"
+    username: "{{ crpc_service_user_name }}"
+  delegate_to: localhost
+  register: _crpc_service_user_found
+  no_log: true
+
+- name: Create the service user
+  when: _crpc_service_user_found.users | length == 0
+  block:
+    - name: List the internal squads the service user joins
+      kenyawest.remnawave.internal_squad_info:
+        panel_url: "{{ crpc_api_panel.panel_url }}"
+        token: "{{ crpc_api_panel.token }}"
+        api_key: "{{ crpc_api_panel.api_key | default('') }}"
+        validate_certs: "{{ crpc_api_panel.validate_certs | default(true) }}"
+        timeout: "{{ crpc_api_panel.timeout | default(30) }}"
+      delegate_to: localhost
+      register: _crpc_service_squads
+
+    - name: Create the service user {{ crpc_service_user_name }}
+      kenyawest.remnawave.user:
+        panel_url: "{{ crpc_api_panel.panel_url }}"
+        token: "{{ crpc_api_panel.token }}"
+        api_key: "{{ crpc_api_panel.api_key | default('') }}"
+        validate_certs: "{{ crpc_api_panel.validate_certs | default(true) }}"
+        timeout: "{{ crpc_api_panel.timeout | default(30) }}"
+        username: "{{ crpc_service_user_name }}"
+        state: enabled
+        expire_at: "{{ crpc_service_user_expire_at }}"
+        traffic_limit: 0
+        traffic_limit_strategy: no_reset
+        tag: "{{ crpc_service_user_tag }}"
+        description: "{{ crpc_service_user_description }}"
+        internal_squads: "{{ _crpc_service_squads.squads | default([]) | map(attribute='name') | list }}"
+      delegate_to: localhost
+      register: _crpc_service_user_created
+      no_log: true
+
+- name: Work out the service user's UUID
+  ansible.builtin.set_fact:
+    _crpc_service_user_id: >-
+      {{ (_crpc_service_user_found.users | first).vlessUuid
+         if _crpc_service_user_found.users | length > 0
+         else _crpc_service_user_created.user.vlessUuid | default(crpc_service_user_name | to_uuid) }}
+  no_log: true
+
+- name: Show the service user
+  ansible.builtin.debug:
+    msg: >-
+      service_user_id: {{ 'adopted from' if _crpc_service_user_found.users | length > 0 else 'created' }}
+      the panel user {{ crpc_service_user_name }}
+      {%- if _crpc_service_user_found.users | length == 0 %} (squads:
+      {{ _crpc_service_squads.squads | default([]) | map(attribute='name') | join(', ') or 'none yet' }})
+      {%- endif %}.
+      {{ 'Check mode: the user is not created, and the run goes on with a stand-in UUID.'
+         if ansible_check_mode and _crpc_service_user_found.users | length == 0 else '' }}
+
+- name: Write the service user back
+  ansible.builtin.include_tasks: writeback.yml
+  vars:
+    _crpc_fill: >-
+      {{ [{'path': ['service_user_id'], 'value': _crpc_service_user_id, 'file': crpc_panel_setup_file}]
+         + ([{'path': ['vpn_server_remnawave_service_user_name'], 'value': crpc_service_user_name,
+              'file': crpc_panel_setup_file}]
+            if vpn_server_remnawave_service_user_name | default('', true) | length == 0 else []) }}
+  when: not ansible_check_mode
+
+- name: Use the service user for the rest of the check run
+  ansible.builtin.set_fact:
+    service_user_id: "{{ _crpc_service_user_id }}"
+    vpn_server_remnawave_service_user_name: "{{ crpc_service_user_name }}"
+  when: ansible_check_mode

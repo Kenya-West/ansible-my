@@ -9,6 +9,8 @@
   caddy-security local identity store (go-authcrunch 1.0.x);
 - crpc_reality_keys: the REALITY private keys of the inbounds, adopted from
   the panel's config profiles or taken from keypairs the panel generated;
+- crpc_reality_password: the REALITY password (public key) the chain
+  outbounds dial those inbounds with;
 - crpc_bcrypt_verify: check a password against a bcrypt hash.
 
 Values are written into the YAML text rather than into a parsed structure that
@@ -45,10 +47,12 @@ except ImportError:  # pragma: no cover
 PLACEHOLDER_RE = re.compile(r'^<.*>$', re.DOTALL)
 NULL_TAG = 'tag:yaml.org,2002:null'
 ZERO_TIME = '0001-01-01T00:00:00Z'
-KINDS = ('default', 'generated', 'panel_token', 'caddy_key', 'caddy_mfa', 'node_secret', 'reality_keys')
+KINDS = ('default', 'generated', 'panel_token', 'caddy_key', 'caddy_mfa', 'node_secret',
+         'reality_keys', 'reality_password', 'service_user')
 # Kinds crpc_renew_kinds cannot renew: a new REALITY key changes the public key
-# of every client of the inbound.
-NOT_RENEWABLE = ('reality_keys',)
+# of every client of the inbound, and the service user's UUID is in every chain
+# outbound of every node.
+NOT_RENEWABLE = ('reality_keys', 'reality_password', 'service_user')
 # An X25519 private key as Xray and the panel write it: 32 bytes, base64url.
 X25519_KEY_RE = re.compile(r'^[A-Za-z0-9_-]{43}=?$')
 
@@ -579,6 +583,14 @@ def _panel_reality_keys(panel_profiles):
     return keys
 
 
+def _majority(keys):
+    """The key most entries hold; the first one on a tie. None when empty."""
+    keys = [k for k in keys if k]
+    if not keys:
+        return None
+    return max(keys, key=lambda k: (keys.count(k), -keys.index(k)))
+
+
 def crpc_reality_keys(base_profiles, panel_profiles, keypairs):
     """The value of vpn_server_remnawave_inbounds_private_keys.
 
@@ -587,48 +599,109 @@ def crpc_reality_keys(base_profiles, panel_profiles, keypairs):
     keypairs:       [{privateKey, publicKey}] the panel generated
                     (GET /api/system/tools/x25519/generate).
 
-    Every REALITY tag of the base profiles gets the key the panel holds for it,
-    else the key most of its derived inbounds (<tag>_<suffix>) hold, else a new
-    one. A derived inbound holding a key other than its base tag's is listed
-    too, so the panel keeps it. `common`, the key of a base tag added later, is
-    always new.
+    The chain outbounds dial every REALITY inbound of the panel with one
+    password (vpn_server_remnawave_xray_reality_password), so the inbounds
+    share one key. Every REALITY tag of the base profiles keeps the key the
+    panel holds for it (else the one most of its derived <tag>_<suffix>
+    inbounds hold); the shared key, and `common`, is the one most of them
+    hold, else a new one, and goes to every tag the panel has none for. A
+    derived inbound holding a key other than its base tag's is listed too, so
+    the panel keeps it.
 
     Returns {value: {common, specific: [{id, privateKey}]}, adopted: [tags],
-    generated: [tags]}.
+    generated: [tags], mismatched: [tags whose key is not the shared one]}.
     """
     panel_keys = _panel_reality_keys(_plain(panel_profiles))
     pool = [str(k.get('privateKey') or '') for k in _plain(keypairs) or []]
     pool = [k for k in pool if X25519_KEY_RE.match(k) and k not in panel_keys.values()]
     base_tags = _reality_tags(_plain(base_profiles))
-    if len(pool) < len(base_tags) + 1:
-        raise AnsibleFilterError('crpc_reality_keys: the panel gave %d usable keypairs, %d are needed'
-                                 % (len(pool), len(base_tags) + 1))
-    pool.reverse()
-    specific, adopted, generated = [], [], []
+    held = {}
     for tag in base_tags:
         derived = sorted(t for t in panel_keys if t.startswith(tag + '_'))
-        if tag in panel_keys:
-            key = panel_keys[tag]
-        elif derived:
-            # The key most derived inbounds hold; the first one on a tie.
-            held = [panel_keys[t] for t in derived]
-            key = max(held, key=lambda k: (held.count(k), -held.index(k)))
-        else:
-            key = None
-        if key:
-            adopted.append(tag)
-        else:
-            key = pool.pop()
-            generated.append(tag)
+        held[tag] = panel_keys.get(tag) or _majority([panel_keys[t] for t in derived])
+    shared = _majority([held[t] for t in base_tags])
+    if not shared:
+        if not pool:
+            raise AnsibleFilterError('crpc_reality_keys: the panel gave no usable keypair')
+        shared = pool[0]
+    specific, adopted, generated = [], [], []
+    for tag in base_tags:
+        key = held[tag] or shared
+        (adopted if held[tag] else generated).append(tag)
         specific.append({'id': tag, 'privateKey': key})
-        for t in derived:
+        for t in sorted(t for t in panel_keys if t.startswith(tag + '_')):
             if panel_keys[t] != key:
                 specific.append({'id': t, 'privateKey': panel_keys[t]})
                 adopted.append(t)
-    common = pool.pop()
-    generated.append('common')
-    return {'value': {'common': common, 'specific': specific},
-            'adopted': adopted, 'generated': generated}
+    if shared not in panel_keys.values():
+        generated.append('common')
+    mismatched = [e['id'] for e in specific if e['privateKey'] != shared]
+    return {'value': {'common': shared, 'specific': specific},
+            'adopted': adopted, 'generated': generated, 'mismatched': mismatched}
+
+
+# RFC 7748 X25519, for the public key of a private key: the controller needs no
+# crypto library for it.
+_P = 2 ** 255 - 19
+
+
+def _x25519_base(scalar_bytes):
+    k = bytearray(scalar_bytes)
+    k[0] &= 248
+    k[31] &= 127
+    k[31] |= 64
+    k = int.from_bytes(bytes(k), 'little')
+    x1, x2, z2, x3, z3, swap = 9, 1, 0, 9, 1, 0
+    for t in reversed(range(255)):
+        bit = (k >> t) & 1
+        swap ^= bit
+        if swap:
+            x2, x3, z2, z3 = x3, x2, z3, z2
+        swap = bit
+        a, b = (x2 + z2) % _P, (x2 - z2) % _P
+        aa, bb = a * a % _P, b * b % _P
+        e = (aa - bb) % _P
+        c, d = (x3 + z3) % _P, (x3 - z3) % _P
+        da, cb = d * a % _P, c * b % _P
+        x3 = (da + cb) ** 2 % _P
+        z3 = x1 * (da - cb) ** 2 % _P
+        x2 = aa * bb % _P
+        z2 = e * (aa + 121665 * e) % _P
+    if swap:
+        x2, z2 = x3, z3
+    return (x2 * pow(z2, _P - 2, _P) % _P).to_bytes(32, 'little')
+
+
+def crpc_x25519_public(private_key):
+    """The base64url (unpadded) public key of a base64url X25519 private key,
+    as Xray's `x25519 -i` prints it."""
+    key = str(private_key or '')
+    if not X25519_KEY_RE.match(key):
+        raise AnsibleFilterError('crpc_x25519_public: not an X25519 private key')
+    raw = base64.urlsafe_b64decode(key.rstrip('=') + '=')
+    return base64.urlsafe_b64encode(_x25519_base(raw)).decode('ascii').rstrip('=')
+
+
+def crpc_reality_password(keys, base_profiles):
+    """The REALITY password the chain outbounds dial the panel's inbounds with.
+
+    keys:          vpn_server_remnawave_inbounds_private_keys.
+    base_profiles: vpn_server_remnawave_config_profiles_base.
+
+    The public key of the key most REALITY base tags resolve to (their
+    `specific` entry, else `common`). Returns {password, mismatched: [base tags
+    with another key, which the chain outbounds cannot reach]}.
+    """
+    keys = _plain(keys) or {}
+    specific = dict((str(e.get('id')), str(e.get('privateKey') or ''))
+                    for e in keys.get('specific') or [] if isinstance(e, dict))
+    common = str(keys.get('common') or '')
+    resolved = [(tag, specific.get(tag) or common) for tag in _reality_tags(_plain(base_profiles))]
+    shared = _majority([k for _, k in resolved]) or common
+    if not shared:
+        raise AnsibleFilterError('crpc_reality_password: vpn_server_remnawave_inbounds_private_keys has no key')
+    return {'password': crpc_x25519_public(shared),
+            'mismatched': [tag for tag, key in resolved if key != shared]}
 
 
 class FilterModule(object):
@@ -645,4 +718,6 @@ class FilterModule(object):
             'crpc_totp_uri': crpc_totp_uri,
             'crpc_totp_code': crpc_totp_code,
             'crpc_reality_keys': crpc_reality_keys,
+            'crpc_reality_password': crpc_reality_password,
+            'crpc_x25519_public': crpc_x25519_public,
         }

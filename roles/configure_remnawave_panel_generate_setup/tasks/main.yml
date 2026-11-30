@@ -22,14 +22,14 @@
       validate_certs: "{{ crpgs_panel.validate_certs }}"
       timeout: "{{ crpgs_panel.timeout }}"
   block:
-    # A panel whose host_vars have no REALITY keys yet gets them from the
-    # panel: the ones its config profiles hold, else new ones it generates.
-    - name: Fill the missing REALITY keys from the panel
+    # What the panel holds and host_vars lack - the REALITY keys and password,
+    # the service user - is read from the panel (created there when new).
+    - name: Fill the values the panel holds that host_vars lack
       ansible.builtin.include_role:
         name: configure_remnawave_panel_credentials
-        tasks_from: reality_keys
+        tasks_from: from_panel
       vars:
-        crpc_reality_panel: "{{ crpgs_panel }}"
+        crpc_api_panel: "{{ crpgs_panel }}"
       tags:
         - always
 
