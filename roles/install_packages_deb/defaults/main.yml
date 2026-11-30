@@ -1,2 +1,6 @@
 ---
 # defaults file for roles/install_packages_deb
+
+# Packages from packages_deb_list that deb-get must leave alone, e.g. ones that
+# another role pins (see roles/install_powershell).
+packages_deb_skip_list: []

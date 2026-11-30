@@ -8,6 +8,10 @@
     - install_powershell_modules
 
   pre_tasks:
+    - name: Install an older PowerShell where the CPU needs one
+      ansible.builtin.include_role:
+        name: install_powershell
+
     - name: Check if PowerShell works correctly
       ansible.builtin.shell: pwsh -c "Write-Host 'PowerShell works correctly'"
       register: pwsh_check

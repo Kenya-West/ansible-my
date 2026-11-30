@@ -1,0 +1,118 @@
+---
+# deb-get would upgrade the package to the latest release again
+- name: Keep deb-get away from PowerShell
+  ansible.builtin.set_fact:
+    packages_deb_skip_list: "{{ packages_deb_skip_list | default([]) | union(['powershell']) }}"
+
+- name: Read the installed PowerShell package version
+  ansible.builtin.command:
+    argv:
+      - dpkg-query
+      - --show
+      - "--showformat=${db:Status-Status}:${Version}"
+      - powershell
+    expand_argument_vars: false
+  register: powershell_package
+  changed_when: false
+  failed_when: powershell_package.rc not in [0, 1]
+
+- name: Install PowerShell {{ powershell_release }}
+  when: >-
+    not powershell_package.stdout.startswith(
+      'installed:' ~ (powershell_release | regex_replace('^v', '')) ~ '-')
+  vars:
+    powershell_release_url: "https://github.com/PowerShell/PowerShell/releases/download/{{ powershell_release }}"
+  block:
+    - name: Read the package architecture
+      ansible.builtin.command: dpkg --print-architecture
+      register: powershell_arch
+      changed_when: false
+
+    - name: Create temporary directory
+      ansible.builtin.tempfile:
+        state: directory
+        suffix: _powershell
+      register: powershell_temp_dir
+
+    - name: Download the release checksums
+      ansible.builtin.get_url:
+        url: "{{ powershell_release_url }}/hashes.sha256"
+        dest: "{{ powershell_temp_dir.path }}/hashes.sha256"
+        mode: "0644"
+
+    # The file is UTF-16 in some releases: dropping the NUL bytes covers both
+    - name: Find the checksum of the package
+      ansible.builtin.shell:
+        cmd: >-
+          set -o pipefail;
+          tr -d '\000\r' < {{ powershell_temp_dir.path }}/hashes.sha256
+          | grep -F '*{{ powershell_deb }}'
+          | grep -oE '[0-9a-fA-F]{64}'
+        executable: /bin/bash
+      vars:
+        powershell_deb: >-
+          powershell_{{ powershell_release | regex_replace('^v', '') }}-1.deb_{{ powershell_arch.stdout }}.deb
+      register: powershell_checksum
+      changed_when: false
+
+    - name: Download the package
+      ansible.builtin.get_url:
+        url: "{{ powershell_release_url }}/{{ powershell_deb }}"
+        dest: "{{ powershell_temp_dir.path }}/{{ powershell_deb }}"
+        checksum: "sha256:{{ powershell_checksum.stdout | lower }}"
+        mode: "0644"
+      vars:
+        powershell_deb: >-
+          powershell_{{ powershell_release | regex_replace('^v', '') }}-1.deb_{{ powershell_arch.stdout }}.deb
+
+    - name: Wait for APT/dpkg to be free
+      ansible.builtin.include_role:
+        name: kwtoolset/wait_for_apt
+
+    - name: Release the hold to change the version
+      ansible.builtin.dpkg_selections:
+        name: powershell
+        selection: install
+      when: powershell_package.stdout.startswith('installed:')
+
+    - name: Install the package
+      ansible.builtin.apt:
+        deb: >-
+          {{ powershell_temp_dir.path }}/powershell_{{ powershell_release | regex_replace('^v', '') }}-1.deb_{{ powershell_arch.stdout }}.deb
+        allow_downgrade: true
+
+  always:
+    - name: Remove temporary directory
+      ansible.builtin.file:
+        path: "{{ powershell_temp_dir.path }}"
+        state: absent
+      when: powershell_temp_dir.path is defined
+
+- name: Hold the PowerShell package
+  ansible.builtin.dpkg_selections:
+    name: powershell
+    selection: hold
+
+- name: Run the installed PowerShell
+  ansible.builtin.command:
+    argv:
+      - pwsh
+      - -NoProfile
+      - -NonInteractive
+      - -Command
+      - $PSVersionTable.PSVersion.ToString()
+    expand_argument_vars: false
+  register: powershell_run
+  changed_when: false
+  failed_when: false
+
+- name: Assert that the pinned PowerShell runs
+  ansible.builtin.assert:
+    that:
+      - powershell_run.rc == 0
+      - powershell_run.stdout == (powershell_release | regex_replace('^v', ''))
+    fail_msg: >-
+      `pwsh` does not run as {{ powershell_release }}: rc {{ powershell_run.rc }},
+      output "{{ powershell_run.stdout | default('') }}"
+      {{ powershell_run.stderr | default(powershell_run.msg | default('')) }}
+      Set powershell_version to a release this CPU can run.

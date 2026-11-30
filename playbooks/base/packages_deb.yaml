@@ -7,4 +7,7 @@
     DEBGET_TOKEN: "{{ github_api_token_debget | default(omit) }}"
 
   roles:
+    # Installs an older PowerShell where the CPU needs one, before deb-get runs
+    - role: install_powershell
+      when: "'powershell' in packages_deb_list | default([])"
     - name: install_packages_deb

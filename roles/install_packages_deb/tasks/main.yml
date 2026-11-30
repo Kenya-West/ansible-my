@@ -13,9 +13,9 @@
     name: kwtoolset/wait_for_apt
 
 - name: Run command deb-get install
-  ansible.builtin.command: deb-get install {{ packages_deb_list | join(' ') }}
+  ansible.builtin.command: deb-get install {{ packages_deb_list | difference(packages_deb_skip_list) | join(' ') }}
   when:
     - debget_installed.rc == 0
     - packages_deb_list is defined
-    - packages_deb_list | length > 0
+    - packages_deb_list | difference(packages_deb_skip_list) | length > 0
   ignore_errors: true
