@@ -102,13 +102,23 @@
     group: root
     mode: "0755"
 
+# sudo-rs (the default since Ubuntu 25.10) never requires a TTY, and its visudo
+# rejects the requiretty setting
+- name: Detect the sudo implementation
+  ansible.builtin.command: /usr/bin/sudo --version
+  register: certcopy_sudo_version
+  changed_when: false
+  check_mode: false
+
 - name: Allow only the root-owned certificate copy helper without a password or TTY
   become: true
   become_user: root
   ansible.builtin.copy:
     dest: /etc/sudoers.d/ansible-certcopy
     content: |
+      {% if 'sudo-rs' not in certcopy_sudo_version.stdout %}
       Defaults:{{ certcopy_user }} !requiretty
+      {% endif %}
       {{ certcopy_user }} ALL=(root) NOPASSWD: {{ certcopy_helper_path }} ""
     owner: root
     group: root
