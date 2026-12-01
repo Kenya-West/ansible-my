@@ -1,27 +1,39 @@
 ---
 # Scenario: cloudflare_sync_state
 #
-# Makes the Cloudflare DNS state of the CURRENT environment match the inventory,
-# group-wide. Where cloudflare_check_set_records_for_host reconciles only the
-# names a host declares, this scenario also removes what no host declares any
-# more:
+# Makes the Cloudflare DNS state match the inventories, group-wide, for EVERY
+# environment at once. Where cloudflare_check_set_records_for_host reconciles
+# only the names a host declares, this scenario also removes what no host
+# declares any more:
 #   * records for names no host declares  (domains with no host linked);
 #   * records whose content no host declares for that name (leftover A records,
 #     e.g. the IP of a removed or re-addressed host), and duplicates;
 #   * declared records that are missing are created (or a leftover re-pointed).
 #
+# Environments share round-robin names (production and staging hosts behind one
+# name), so a value is only leftover when no host of ANY inventory declares it.
+# Hence every inventory file must be loaded in the same run:
+#
+#   ansible-playbook -i inventory/production.ini -i inventory/staging.ini \
+#     playbooks/dns/sync_state.yaml --check
+#
 # Scope (a record is only ever touched when BOTH hold):
 #   * its comment carries the `dns_hosting_tags` primary filter (managed-by=ansible);
-#   * its name is declared by a host of this environment, OR its comment carries
-#     every `dns_sync_scope_tags` tag — by default every other `dns_hosting_tags`
-#     value, i.e. `environment=<inventory>`. On a declared name every managed
-#     record is reconciled (old-format comments are adopted or deleted); managed
-#     records of undeclared names without the tags are reported, never changed.
+#   * for every scope key (`dns_sync_scope_tags`, by default the other
+#     `dns_hosting_tags` values of the loaded hosts, e.g. environment=production
+#     and environment=staging) its comment carries a loaded value — OR its name
+#     is declared and its comment has no value at all for that key (old comment
+#     formats are adopted or deleted). Records tagged with a value no loaded host
+#     carries (an environment not loaded) are never changed.
+# Each host's records are tagged with its own environment (`inventory_file`).
 #
 # Safety:
+#   * every `*.ini` of the inventory directory must be loaded (`dns_sync_inventories`);
+#   * each host's `inventory_file` must be the inventory that lists it in
+#     domain_management (a host listed in several files takes the first `-i`);
 #   * the play must cover the whole domain_management group (no --limit, no
 #     failed host), otherwise the records of the missing hosts would look orphaned;
-#   * `dns_sync_dry_run: true` (or --check) prints the plan without changing anything;
+#   * `--check` (or `dns_sync_dry_run: true`) prints the plan without changing anything;
 #   * deleting while no host declares any record needs `dns_sync_allow_delete_all: true`.
 #
 # Shared logic:
@@ -32,6 +44,76 @@
 #   * ../plan_group_dns_sync.yml      — the group-wide diff
 #
 # Everything runs on the control node (delegate_to: localhost).
+
+- name: Fail unless every inventory of the inventory directory is loaded
+  ansible.builtin.assert:
+    that:
+      - _expected | length > 0
+      - _missing | length == 0
+    fail_msg: >-
+      Environments share DNS names, so the sync must see every inventory: a value
+      missing from one may be live in another. Load all of them, e.g.
+      `-i {{ _expected | map('relpath', playbook_dir ~ '/../..') | join(' -i ') }}`.
+      Not loaded: {{ _missing }}
+    quiet: true
+  vars:
+    _expected: >-
+      {{ (dns_sync_inventories | default(query('ansible.builtin.fileglob', inventory_dir ~ '/*.ini'), true))
+         | map('realpath') | unique | sort }}
+    _missing: "{{ _expected | difference(ansible_inventory_sources | map('realpath')) }}"
+  run_once: true
+  delegate_to: localhost
+  tags:
+    - cloudflare_sync_state
+
+- name: List the domain_management hosts of each inventory file
+  ansible.builtin.command:
+    argv: [ansible-inventory, -i, "{{ source }}", --graph, domain_management]
+  loop: "{{ ansible_inventory_sources | map('realpath') | unique | list }}"
+  loop_control:
+    loop_var: source
+    label: "{{ source | basename }}"
+  register: dns_sync_inventory_graphs
+  changed_when: false
+  # rc 5 + "valid group name": that inventory has no domain_management group.
+  failed_when:
+    - dns_sync_inventory_graphs.rc != 0
+    - "'valid group name' not in dns_sync_inventory_graphs.stderr"
+  check_mode: false
+  run_once: true
+  delegate_to: localhost
+  tags:
+    - cloudflare_sync_state
+
+- name: Fail when a host would be tagged with the wrong environment
+  ansible.builtin.assert:
+    that:
+      - _wrong | length == 0
+    fail_msg: >-
+      These hosts take their environment tag from an inventory that does not list
+      them in domain_management (a host listed in several inventories takes the
+      first `-i`; put the right inventory first): {{ _wrong }}
+    quiet: true
+  vars:
+    _wrong: >-
+      {%- set out = [] -%}
+      {%- for h in groups['domain_management'] | default([]) -%}
+        {%- set owners = [] -%}
+        {%- for g in dns_sync_inventory_graphs.results -%}
+          {%- if g.stdout_lines | select('search', '[|]--' ~ (h | regex_escape) ~ '$') | list | length > 0 -%}
+            {%- set _ = owners.append(g.source) -%}
+          {%- endif -%}
+        {%- endfor -%}
+        {%- if owners | length != 1 or (hostvars[h].inventory_file | realpath) != owners | first -%}
+          {%- set _ = out.append({'host': h, 'inventory_file': hostvars[h].inventory_file,
+                                  'domain_management_in': owners}) -%}
+        {%- endif -%}
+      {%- endfor -%}
+      {{ out }}
+  run_once: true
+  delegate_to: localhost
+  tags:
+    - cloudflare_sync_state
 
 - name: Resolve the shared DNS context
   ansible.builtin.include_tasks: ../dns_resolve_context.yml
@@ -81,9 +163,11 @@
 - name: Aggregate the records declared by every host and resolve the scope tags
   ansible.builtin.set_fact:
     dns_sync_desired: "{{ _desired }}"
+    # Every non-primary tag the loaded hosts write, e.g. both environments.
     dns_sync_scope_tags_resolved: >-
-      {{ dns_sync_scope_tags | default(dns_hosting_tags_resolved
-         | map(attribute='value') | reject('equalto', dns_primary_filter) | list) }}
+      {{ dns_sync_scope_tags | default(_desired | map(attribute='comment')
+         | map('split', ' ') | flatten | reject('equalto', dns_primary_filter)
+         | unique | sort, true) }}
   vars:
     _desired: >-
       {%- set out = [] -%}
@@ -130,11 +214,12 @@
 - name: Report managed records outside the sync scope (never changed)
   ansible.builtin.debug:
     msg: >-
-      {{ dns_sync_foreign_untouched | length }} managed record(s) on names no host
-      declares lack the scope tags {{ dns_sync_scope_tags_resolved }} (another
-      environment, or an old comment format) and are left untouched:
+      {{ dns_sync_other_scope | length }} managed record(s) belong to another
+      environment, and {{ dns_sync_foreign_untouched | length }} on names no host
+      declares lack the scope tags {{ dns_sync_scope_tags_resolved }} (old comment
+      format); all are left untouched. Old comments:
       {{ dns_sync_foreign_untouched | community.general.json_query('[].{name: name, type: type, content: content, comment: comment}') }}
-  when: dns_sync_foreign_untouched | length > 0
+  when: dns_sync_foreign_untouched | length > 0 or dns_sync_other_scope | length > 0
   run_once: true
   delegate_to: localhost
   tags:
@@ -228,7 +313,7 @@
       Error 81058 ("An identical record already exists") or 81053 usually means a
       record NOT in the sync scope (unmanaged, or another environment) already
       exists for that name: delete it in Cloudflare, or adopt it by adding
-      `{{ dns_records_comment }}` to its comment, then re-run. Nothing was deleted.
+      `{{ dns_primary_filter }}` and its environment tag to its comment, then re-run. Nothing was deleted.
     quiet: true
   vars:
     _rejected: >-
@@ -265,7 +350,7 @@
       {{ dns_sync_plan['create'] | length }} created,
       {{ dns_sync_plan['update'] | length }} updated,
       {{ dns_sync_plan['delete'] | length }} deleted
-      (records tagged {{ ([dns_primary_filter] + dns_sync_scope_tags_resolved) | join(' + ') }} only).
+      (records tagged {{ dns_primary_filter }} with one of {{ dns_sync_scope_tags_resolved }} only).
   when: not (dns_sync_dry_run | bool) and not ansible_check_mode
   run_once: true
   delegate_to: localhost

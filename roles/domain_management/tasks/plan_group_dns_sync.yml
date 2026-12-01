@@ -1,26 +1,33 @@
 ---
 # Plans (never mutates) the group-wide DNS sync: compares what EVERY host of the
-# domain_management group declares with the Ansible-managed records of the
-# current environment, and produces the create / update / delete calls that make
-# Cloudflare match the inventory.
+# domain_management group declares — across every loaded inventory — with the
+# Ansible-managed records of those environments, and produces the create /
+# update / delete calls that make Cloudflare match the inventories.
 #
 # Requires:
 #   * dns_resolve_context.yml    — dns_hosting_record_types_resolved, dns_primary_filter
 #   * read_cloudflare_records.yml — cloudflare_records, cf_zones
 #   * dns_sync_desired            — every host's cf_set_targets, each tagged with `_host`
-#   * dns_sync_scope_tags_resolved — tags a record must carry to be in scope
+#   * dns_sync_scope_tags_resolved — the scope tags of the loaded hosts
+#                                    (e.g. environment=production, environment=staging)
 # Produces (run_once, on localhost):
 #   * dns_sync_actual     (in-scope managed records)
-#   * dns_sync_foreign    (managed records of an allowed type without the scope tags)
+#   * dns_sync_foreign    (managed records without any value for a scope key:
+#                          old comment formats)
+#   * dns_sync_other_scope (managed records tagged with a value of a scope key no
+#                          loaded host carries, e.g. an environment not loaded:
+#                          never changed)
 #   * dns_sync_foreign_untouched (the foreign records on names no host declares:
-#                          another environment's, reported only)
+#                          reported only)
 #   * dns_sync_violations (declared name + type over its records_limit)
 #   * dns_sync_plan       ({create, update, delete}; every entry carries a `reason`)
 #
-# A name declared by a host of this environment belongs to this environment, so
-# EVERY managed record of that name is reconciled, scope tags or not (e.g. records
-# tagged with an old `inventory=staging` comment). Foreign records on undeclared
-# names are never changed.
+# Scope tags are grouped by key (`environment=production` and
+# `environment=staging` share the key `environment`); a record is in scope when,
+# for every key, its comment carries one of the loaded values. Environments share
+# round-robin names, which is why every inventory must be loaded: a value is only
+# leftover when no host of ANY environment declares it for that name. On a
+# declared name, foreign records (old comments) are adopted or deleted.
 #
 # Per (name, type):
 #   1. a record whose content is declared is kept (PATCHed when ttl / proxied /
@@ -37,17 +44,35 @@
   ansible.builtin.set_fact:
     dns_sync_actual: "{{ _split['in'] }}"
     dns_sync_foreign: "{{ _split['out'] }}"
+    dns_sync_other_scope: "{{ _split['other'] }}"
   vars:
     _split: >-
-      {%- set out = {'in': [], 'out': []} -%}
+      {%- set tag_chars = '[^A-Za-z0-9_.=-]' -%}
+      {%- set by_key = {} -%}
+      {%- for tag in dns_sync_scope_tags_resolved -%}
+        {%- set key = tag.split('=', 1) | first -%}
+        {%- set _ = by_key.update({key: by_key.get(key, []) + [tag]}) -%}
+      {%- endfor -%}
+      {%- set out = {'in': [], 'out': [], 'other': []} -%}
       {%- for r in cloudflare_records | default([]) if r.type in dns_hosting_record_types_resolved -%}
-        {%- set ns = namespace(ok=true) -%}
-        {%- for tag in dns_sync_scope_tags_resolved -%}
-          {%- if not (r.comment is search('(^|[^A-Za-z0-9_.=-])' ~ (tag | regex_escape) ~ '($|[^A-Za-z0-9_.=-])')) -%}
+        {%- set ns = namespace(ok=true, other=false) -%}
+        {%- for key in by_key -%}
+          {%- set m = namespace(hit=false) -%}
+          {%- for tag in by_key[key] -%}
+            {%- if r.comment is search('(^|' ~ tag_chars ~ ')' ~ (tag | regex_escape) ~ '($|' ~ tag_chars ~ ')') -%}
+              {%- set m.hit = true -%}
+            {%- endif -%}
+          {%- endfor -%}
+          {%- if not m.hit -%}
             {%- set ns.ok = false -%}
+            {#- `environment=dev` when only production and staging are loaded. -#}
+            {%- if '=' in by_key[key] | first
+                  and r.comment is search('(^|' ~ tag_chars ~ ')' ~ (key | regex_escape) ~ '=') -%}
+              {%- set ns.other = true -%}
+            {%- endif -%}
           {%- endif -%}
         {%- endfor -%}
-        {%- set _ = out['in' if ns.ok else 'out'].append(r) -%}
+        {%- set _ = out['in' if ns.ok else ('other' if ns.other else 'out')].append(r) -%}
       {%- endfor -%}
       {{ out }}
   run_once: true

@@ -5,8 +5,9 @@
 #
 # Requires (from dns_resolve_context.yml):
 #   provider_tokens, dns_hosting_record_types_resolved, dns_hosting_record_ttl_resolved,
-#   dns_hosting_record_proxied_resolved, dns_records_comment.
-# Produces (per host, on localhost): selected_dns_records, cf_set_targets.
+#   dns_hosting_record_proxied_resolved, dns_primary_filter, dns_records_comment.
+# Produces (per host, on localhost): dns_host_records_comment, selected_dns_records,
+#   cf_set_targets.
 #
 # Source records (mutually exclusive):
 #   * `dns_records_override`, when defined; otherwise
@@ -26,7 +27,36 @@
 #   * `records_limit` is the policy limit for the name + type, from the matching
 #     `domains_settings.explicit` entry, else `domains_settings.defaults`, else -1
 #     (unlimited);
-#   * `comment` is always the `dns_hosting_tags` comment (marks the record as managed).
+#   * `comment` is always this host's `dns_hosting_tags` comment (marks the record
+#     as managed; `environment=<inventory>` follows the host's own inventory, which
+#     matters when several inventories are loaded at once).
+
+- name: Build this host's record comment from its own dns_hosting_tags
+  ansible.builtin.set_fact:
+    # dns_records_comment is resolved once per play (run_once); hosts of another
+    # inventory loaded in the same play carry other tag values.
+    dns_host_records_comment: >-
+      {{ ([dns_primary_filter]
+          + (dns_hosting_tags | default(dns_hosting_tags_resolved)
+             | map(attribute='value')
+             | reject('equalto', dns_primary_filter)
+             | list))
+         | join(' ') }}
+  delegate_to: localhost
+  tags:
+    - always
+
+- name: Assert that this host's record comment fits Cloudflare's comment length limit
+  ansible.builtin.assert:
+    that:
+      - dns_host_records_comment | length <= (dns_hosting_comment_max_length | int)
+    fail_msg: >-
+      The record comment `{{ dns_host_records_comment }}` of {{ inventory_hostname }} is
+      over `dns_hosting_comment_max_length` ({{ dns_hosting_comment_max_length }}).
+    quiet: true
+  delegate_to: localhost
+  tags:
+    - always
 
 - name: Produce records from domains_keys via the reusable remap_dns_records role
   ansible.builtin.include_role:
@@ -105,7 +135,7 @@
             'ttl': 1 if (_ttl | string) == 'auto' else (_ttl | int),
             'proxied': rec.proxied | default(dns_hosting_record_proxied_resolved) | bool,
             'records_limit': _limit | int,
-            'comment': dns_records_comment,
+            'comment': dns_host_records_comment,
             'api_token': provider_tokens[rec.dns_provider],
           })
         | dict2items

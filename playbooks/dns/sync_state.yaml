@@ -1,10 +1,12 @@
 ---
-# Make the Cloudflare DNS state of this environment match the inventory:
-# create missing records, delete records no host declares (orphaned names,
-# leftover IPs, duplicates). Must run against the whole group (no --limit).
+# Make the Cloudflare DNS state match the inventories: create missing records,
+# delete records no host declares (orphaned names, leftover IPs, duplicates).
+# Environments share DNS names, so every inventory is loaded at once (asserted),
+# and the run must cover the whole group (no --limit). Preview with --check:
 #
-#   ansible-playbook -i inventory/staging.ini playbooks/dns/sync_state.yaml -e dns_sync_dry_run=true
-- name: Sync the Cloudflare DNS records of the environment to the inventory
+#   ansible-playbook -i inventory/production.ini -i inventory/staging.ini \
+#     playbooks/dns/sync_state.yaml --check
+- name: Sync the Cloudflare DNS records of every environment to the inventories
   hosts: domain_management
   gather_facts: false
 
