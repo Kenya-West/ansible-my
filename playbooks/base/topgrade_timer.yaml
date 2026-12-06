@@ -1,0 +1,11 @@
+---
+- name: Install daily topgrade systemd timer
+  hosts: general_vps_prepare
+  become: true
+  become_user: root
+
+  environment:
+    DEBGET_TOKEN: "{{ github_api_token_debget | default(omit) }}"
+
+  roles:
+    - install_topgrade_timer
