@@ -1,6 +1,8 @@
+# frps of roles/install_vpn_caddy_frp. Read by the frpc of its clients
+# (roles/install_proxy_client_frpc) through hostvars, hence inventory vars.
+
+# frps bindPort. Published on the host only when a client connects with
+# `protocol: tcp`; wss clients come through Caddy on 443.
+frp_server_port: 7000
+
 frps_web_telemetry_path: "/{{ path_to_internal_services_predefined_full }}/frps_exporter/metrics"
-
-frp_web_external_port: 48510
-
-caddy_external_ports_allowlist__frp:
-  - '{{ frp_web_external_port }}:{{ frp_web_external_port }}'

@@ -1,0 +1,210 @@
+---
+# tasks file for roles/install_proxy_client_frpc
+#
+# Expects resolve_host_relations_entries of kwtoolset/resolve_host_relations,
+# resolved for frpc_relation_group / frpc_relation_component (the playbook
+# runs it first). One frpc service and config-frpc/<server>.toml per server.
+
+- name: Take the frps servers of the relation
+  ansible.builtin.set_fact:
+    frpc_servers: "{{ resolve_host_relations_entries | default([]) }}"
+  tags:
+    - always
+
+- name: The relation must lead to frps servers
+  ansible.builtin.assert:
+    that:
+      - frpc_servers | length > 0
+      - frpc_servers | map(attribute='host') | difference(groups['vpn_caddy'] | default([])) | length == 0
+    fail_msg: >-
+      host_relations of {{ inventory_hostname }} must resolve
+      {{ frpc_relation_group }}/{{ frpc_relation_component }} to hosts of vpn_caddy, the hosts that
+      run frps; it resolves to {{ frpc_servers | map(attribute='host') | join(', ') | default('nothing', true) }}.
+      Set host_relations.{{ frpc_relation_group }}.components.{{ frpc_relation_component }}.hosts
+      (or the default relation) in its host_vars.
+    quiet: true
+  tags:
+    - always
+
+- name: The frps servers must be usable
+  ansible.builtin.assert:
+    that:
+      - hostvars[item.host].domains_keys.main is defined
+      - hostvars[item.host].frp_auth_token is defined
+      - hostvars[item.host].frp_server_port is defined
+      - item.protocol | default('wss', true) in ['wss', 'tcp']
+    fail_msg: >-
+      frps server {{ item.host }} of {{ inventory_hostname }} needs domains_keys.main,
+      frp_auth_token and frp_server_port, and its relation entry a `protocol` of wss
+      (default) or tcp: {{ item }}
+    quiet: true
+  loop: "{{ frpc_servers }}"
+  loop_control:
+    label: "{{ item.host }}"
+  tags:
+    - always
+
+- name: The proxies must be complete
+  ansible.builtin.assert:
+    that:
+      - proxy_client_frpc_proxies | length > 0
+      - proxy_client_frpc_proxies | rejectattr('name', 'defined') | list | length == 0
+      - proxy_client_frpc_proxies | rejectattr('local_port', 'defined') | list | length == 0
+      - >-
+        proxy_client_frpc_proxies | selectattr('type', 'undefined') | rejectattr('remote_port', 'defined') | list | length == 0
+        and proxy_client_frpc_proxies | selectattr('type', 'defined') | selectattr('type', 'equalto', 'tcp')
+            | rejectattr('remote_port', 'defined') | list | length == 0
+      - >-
+        proxy_client_frpc_proxies | selectattr('type', 'defined') | selectattr('type', 'equalto', 'http')
+        | rejectattr('custom_domains', 'defined') | list | length == 0
+      - >-
+        proxy_client_frpc_proxies | selectattr('type', 'defined')
+        | rejectattr('type', 'in', ['tcp', 'http']) | list | length == 0
+    fail_msg: >-
+      proxy_client_frpc_proxies of {{ inventory_hostname }} must list proxies with `name` and
+      `local_port`; a tcp proxy (the default type) needs `remote_port`, an http one
+      `custom_domains`. See roles/install_proxy_client_frpc/README.md.
+    quiet: true
+  tags:
+    - always
+
+- name: The frpc dashboard must have a password
+  ansible.builtin.assert:
+    that:
+      - proxy_client_frpc_client_dashboard_password is defined
+    fail_msg: >-
+      proxy_client_frpc_client_dashboard_password is not defined for {{ inventory_hostname }}:
+      run the setup secrets playbook, which renders
+      group_vars/all/z_common_hosts_secrets/proxy_client/proxy_client.yaml.
+    quiet: true
+  tags:
+    - always
+
+- name: Show the frps servers of this host
+  ansible.builtin.debug:
+    msg: >-
+      {{ frpc_servers | map(attribute='host') | zip(frpc_servers | map(attribute='protocol', default='wss'))
+         | map('join', ' via ') | join(', ') }}
+  tags:
+    - always
+
+- name: Create the project directories
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    mode: "0775"
+  loop:
+    - "{{ dest_path_full }}"
+    - "{{ dest_path_full }}/config-frpc"
+  tags:
+    - update_config_hard
+    - update_config_soft
+
+- name: Render the frpc configuration of each server
+  ansible.builtin.template:
+    src: frpc.toml.j2
+    dest: "{{ dest_path_full }}/config-frpc/{{ frpc_server.host }}.toml"
+    mode: "0640"
+  loop: "{{ frpc_servers }}"
+  loop_control:
+    loop_var: frpc_server
+    index_var: frpc_server_index
+    label: "{{ frpc_server.host }}"
+  tags:
+    - update_config_hard
+    - update_config_soft
+
+- name: Render the compose file
+  ansible.builtin.template:
+    src: docker-compose.yml.j2
+    dest: "{{ dest_path_full }}/docker-compose.yml"
+    mode: "0664"
+  tags:
+    - update_config_hard
+    - update_config_soft
+
+- name: Find the frpc configurations
+  ansible.builtin.find:
+    paths: "{{ dest_path_full }}/config-frpc"
+    patterns: "*.toml"
+  register: frpc_config_files
+  tags:
+    - update_config_hard
+    - update_config_soft
+
+- name: Remove the configurations of servers no longer related
+  ansible.builtin.file:
+    path: "{{ item.path }}"
+    state: absent
+  loop: "{{ frpc_config_files.files | default([]) }}"
+  loop_control:
+    label: "{{ item.path | basename }}"
+  when: (item.path | basename | regex_replace('[.]toml$', '')) not in (frpc_servers | map(attribute='host') | list)
+  tags:
+    - update_config_hard
+    - update_config_soft
+
+- name: compose_restart
+  ansible.builtin.include_role:
+    name: kwtoolset/compose_restart
+    apply:
+      tags:
+        - never
+        - update_config_soft
+  vars:
+    project_paths:
+      - "{{ dest_path_full }}"
+  tags:
+    - never
+    - update_config_soft
+    - restart_container_soft
+
+- name: compose_pull
+  ansible.builtin.include_role:
+    name: kwtoolset/compose_pull
+    apply:
+      tags:
+        - update_image_hard
+        - update_image_soft
+  vars:
+    project_paths:
+      - "{{ dest_path_full }}"
+  tags:
+    - update_image_hard
+    - update_image_soft
+
+- name: compose_down
+  ansible.builtin.include_role:
+    name: kwtoolset/compose_down
+    apply:
+      tags:
+        - update_image_hard
+        - update_config_hard
+        - restart_container_hard
+  vars:
+    project_paths:
+      - "{{ dest_path_full }}"
+  tags:
+    - update_image_hard
+    - update_config_hard
+    - restart_container_hard
+
+# remove_orphans: the frpc of a server no longer related goes away.
+- name: compose_up
+  ansible.builtin.include_role:
+    name: kwtoolset/compose_up
+    apply:
+      tags:
+        - update_image_hard
+        - update_image_soft
+        - update_config_hard
+        - restart_container_hard
+  vars:
+    project_paths:
+      - "{{ dest_path_full }}"
+    compose_remove_orphans: true
+  tags:
+    - update_image_hard
+    - update_image_soft
+    - update_config_hard
+    - restart_container_hard

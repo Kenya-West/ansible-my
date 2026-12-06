@@ -148,6 +148,8 @@ http {
             set $cover_caddy https://{{ caddy }}:443;
 {{ to_caddy() }}        }
 {% endif %}
+
+        include /etc/nginx/cover/locations.d/*.conf;
     }
 {% if plan.managed | length > 0 %}
 

@@ -114,8 +114,13 @@ turning it on or off needs an untagged or `update_config_hard` run.
 
 ### Limits
 
-- Caddy's sites on other published ports (`caddy_external_ports_allowlist`,
-  e.g. the frp dashboard port) are still Caddy's own TLS.
+- Caddy's sites on other published ports (`caddy_external_ports_allowlist`)
+  are still Caddy's own TLS.
+- The fake site hands only `/<path_to_internal_services_base>/` to Caddy, plus
+  the locations other roles drop into `cover/locations.d/*.conf` (included by
+  the fake-site server; this role creates the directory and never touches its
+  files). install_vpn_caddy_frp puts `location = /~!frp` there while frps has
+  wss clients.
 - nginx speaks HTTP/1.1 to Caddy: gRPC behind REALITY needs
   `caddy_cover_passthrough_names`.
 - Caddy logs the cover's address as the client of what nginx hands it. It

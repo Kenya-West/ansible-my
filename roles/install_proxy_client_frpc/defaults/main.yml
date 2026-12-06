@@ -1,0 +1,22 @@
+---
+# defaults file for roles/install_proxy_client_frpc
+project_dir: "{{ proxy_client.project.paths.frpc | ansible.builtin.basename }}"
+dest_path_full: "/home/{{ standard_user }}/{{ proxy_client.project.paths.frpc }}"
+compose_project_name: "{{ project_dir }}"
+
+frpc_image: fatedier/frpc
+frpc_image_tag: v0.72.0
+
+# The servers: host_relations of this host resolved for this relation group
+# and component (the pair install_vpn_caddy_frp resolves too), by the
+# kwtoolset/resolve_host_relations role the playbook runs first.
+frpc_relation_group: vpn_caddy
+frpc_relation_component: frps
+
+# The proxies (inventory: group_vars/proxy_client/frpc.yaml and host_vars),
+# and the frpc dashboard, on 127.0.0.1 of this host: the one of the first
+# server listens on proxy_client_frpc_client_dashboard_port, the next ones on
+# the ports after it.
+proxy_client_frpc_proxies: []
+proxy_client_frpc_client_dashboard_port: 7400
+proxy_client_frpc_client_dashboard_user: "{{ common_username }}"

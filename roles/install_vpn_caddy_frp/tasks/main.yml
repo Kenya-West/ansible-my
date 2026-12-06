@@ -6,6 +6,15 @@
   tags:
     - always
 
+- name: Find the clients of this server and their proxies
+  ansible.builtin.include_tasks:
+    file: clients.yml
+    apply:
+      tags:
+        - always
+  tags:
+    - always
+
 - name: Add to source_paths the current role templates directory
   ansible.builtin.set_fact:
     source_paths: >-
@@ -72,6 +81,26 @@
   with_items: "{{ source_paths }}"
   loop_control:
     loop_var: source_path
+  tags:
+    - update_config_hard
+    - update_config_soft
+
+# Left on servers by the role before frpc got its own (install_proxy_client_frpc).
+- name: Remove the frpc configuration of older versions of the role
+  ansible.builtin.file:
+    path: "{{ dest_path_full }}/config-frpc"
+    state: absent
+  tags:
+    - update_config_hard
+    - update_config_soft
+
+- name: Hand /~!frp to Caddy in the cover of REALITY
+  ansible.builtin.include_tasks:
+    file: cover.yml
+    apply:
+      tags:
+        - update_config_hard
+        - update_config_soft
   tags:
     - update_config_hard
     - update_config_soft

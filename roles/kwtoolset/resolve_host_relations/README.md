@@ -61,6 +61,10 @@ Input:
   `host_relations`, or `{}` when it is undefined.
 - `resolve_host_relations_default_priority`: the priority of a relation host
   without one. Default `100`.
+- `resolve_host_relations_subject`: the host whose relations
+  `resolve_host_relations_source` holds, named in the messages. Default
+  `inventory_hostname`; set it when a server resolves the relations of its
+  clients (`resolve_host_relations_source: "{{ hostvars[client].host_relations | default({}) }}"`).
 
 Output (host facts):
 
@@ -68,6 +72,11 @@ Output (host facts):
   string, `''` when nothing resolves. For components that need one upstream.
 - `resolve_host_relations_hosts`: all the resolved relation hosts, by
   priority. For components that use every upstream.
+- `resolve_host_relations_entries`: the entries behind
+  `resolve_host_relations_hosts`, in the same order, with `priority` filled in
+  and every other key of the entry kept. A relation may carry settings of its
+  solution next to `host`, e.g. `protocol` of frp
+  (`host_relations.vpn_caddy.components.frps.hosts`).
 
 Usage
 -----

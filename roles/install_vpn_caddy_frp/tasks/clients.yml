@@ -1,0 +1,121 @@
+---
+# The clients of this server: hosts of frps_client_group whose host_relations
+# resolve (frps_relation_group / frps_relation_component, the pair frpc
+# resolves too) to this server. Sets
+#   frps_clients  - [{client, protocol}]
+#   frps_proxies  - the proxies of these clients, normalized (see client.yml)
+# and checks they can all be served by this one frps.
+
+- name: Start with no clients
+  ansible.builtin.set_fact:
+    frps_clients: []
+    frps_proxies: []
+  tags:
+    - always
+
+- name: Find the clients of this server
+  ansible.builtin.include_tasks:
+    file: client.yml
+    apply:
+      tags:
+        - always
+  loop: "{{ groups[frps_client_group] | default([]) }}"
+  loop_control:
+    loop_var: frps_client
+  tags:
+    - always
+
+- name: Show the clients of this server
+  ansible.builtin.debug:
+    msg: >-
+      {{ frps_clients | map(attribute='client') | join(', ') | default('no clients', true) }}:
+      {{ frps_proxies | length }} proxies
+  tags:
+    - always
+
+- name: Every proxy must be one frps can serve
+  ansible.builtin.assert:
+    that:
+      - __proxy.name | length > 0
+      - __proxy.type in ['tcp', 'http']
+      - __proxy.expose in ['loopback', 'public', 'none']
+      - >-
+        __proxy.type != 'tcp'
+        or (__proxy.remote_port is not none
+            and __proxy.remote_port | int > 0
+            and __frps_allowed_ports | select('equalto', __proxy.remote_port | int) | list | length > 0)
+      - __proxy.type != 'http' or (__proxy.custom_domains | length > 0 and __proxy.remote_port is none)
+      - __proxy.type == 'tcp' or not __proxy.caddy_path
+      - __proxy.basic_auth | length == 0 or __proxy.caddy_path
+    fail_msg: >-
+      Proxy `{{ __proxy.name }}` of {{ __proxy.client }} (proxy_client_frpc_proxies), served by
+      {{ inventory_hostname }}: `type` is tcp or http; `expose` is loopback, public or none; a tcp
+      proxy needs a `remote_port` in {{ frp_range_ports_1_start }}-{{ frp_range_ports_1_end }} or
+      {{ frp_range_ports_2_start }}-{{ frp_range_ports_2_end }}; an http proxy needs
+      `custom_domains` and no `remote_port`; `caddy_path` and `basic_auth` are for tcp proxies
+      routed by Caddy (`caddy_path: true`). Got {{ __proxy }}
+    quiet: true
+  loop: "{{ frps_proxies }}"
+  loop_control:
+    loop_var: __proxy
+    label: "{{ __proxy.client }}/{{ __proxy.name }}"
+  vars:
+    __frps_allowed_ports: >-
+      {{ range(frp_range_ports_1_start | int, frp_range_ports_1_end | int + 1) | list
+         + range(frp_range_ports_2_start | int, frp_range_ports_2_end | int + 1) | list }}
+  tags:
+    - always
+
+- name: Remote ports, custom domains and proxy names must not collide on this server
+  ansible.builtin.assert:
+    that:
+      - __dups.ports | length == 0
+      - __dups.domains | length == 0
+      - __dups.names | length == 0
+    fail_msg: >-
+      Clients of {{ inventory_hostname }} collide (proxy_client_frpc_proxies of
+      {{ frps_clients | map(attribute='client') | join(', ') }}).
+      Remote ports taken twice: {{ __dups.ports | join(', ') | default('-', true) }}.
+      Custom domains taken twice: {{ __dups.domains | join(', ') | default('-', true) }}.
+      Proxy names given twice by one client: {{ __dups.names | join(', ') | default('-', true) }}.
+    quiet: true
+  vars:
+    __dups: >-
+      {%- set lists = {
+            'ports': frps_proxies | selectattr('type', 'equalto', 'tcp') | map(attribute='remote_port') | map('int') | list,
+            'domains': frps_proxies | map(attribute='custom_domains') | flatten | list,
+            'names': frps_proxies | map(attribute='client_name') | list,
+          } -%}
+      {%- set dups = {} -%}
+      {%- for key, values in lists.items() -%}
+      {%-   set found = [] -%}
+      {%-   for value in values -%}
+      {%-     if value not in found and values | select('equalto', value) | list | length > 1 -%}
+      {%-       set _ = found.append(value) -%}
+      {%-     endif -%}
+      {%-   endfor -%}
+      {%-   set _ = dups.update({key: found}) -%}
+      {%- endfor -%}
+      {{ dups }}
+  tags:
+    - always
+
+# The dashboard site (docker-compose.yml.j2) is a Caddy site of its own: it
+# must not be the main domain, where frps already has paths, nor a domain an
+# http proxy of a client takes.
+- name: domains_keys.frps must be a domain of the dashboard alone
+  ansible.builtin.assert:
+    that:
+      - __dashboard_domain is string
+      - __dashboard_domain != domains_keys.main
+      - __dashboard_domain not in (frps_proxies | map(attribute='custom_domains') | flatten | list)
+    fail_msg: >-
+      domains_keys.frps of {{ inventory_hostname }} ({{ __dashboard_domain }}) is the domain of
+      the frps dashboard: one domain name, other than domains_keys.main and than the
+      custom_domains of the http proxies of its clients.
+    quiet: true
+  vars:
+    __dashboard_domain: "{{ (domains_keys | default({}, true)).frps }}"
+  when: (domains_keys | default({}, true)).frps | default('', true) | length > 0
+  tags:
+    - always

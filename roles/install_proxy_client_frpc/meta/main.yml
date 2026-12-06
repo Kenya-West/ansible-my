@@ -1,0 +1,9 @@
+---
+galaxy_info:
+  author: Kenya-West
+  description: frpc of a proxy_client host, one per frps server its host_relations resolve to
+  license: MIT
+  min_ansible_version: "2.15"
+  galaxy_tags: []
+
+dependencies: []

@@ -1,5 +1,47 @@
-proxy_client_frpc_server_address: sub.example.tld
-proxy_client_frpc_server_port: 7000
+# frpc of the proxy_client hosts (roles/install_proxy_client_frpc, see its
+# README). Put a host in [proxy_client] and give it its proxies in host_vars.
+#
+# The frps server is not declared here: it is what the host's host_relations
+# (0_all/1_domains.yaml) resolve vpn_caddy/frps to, host_relations.default
+# unless overridden:
+#
+#   host_relations:
+#     default:
+#       hosts:
+#         - host: play2go-nl-3          # frpc tunnels to play2go-nl-3, over wss (443)
+#     vpn_caddy:                        # optional, only to differ from default for frp
+#       components:
+#         frps:
+#           hosts:
+#             - host: inet-fr-1
+#               protocol: tcp           # wss (default) | tcp: publishes 7000 on inet-fr-1
+#
+# The proxies go to every server the relation resolves to:
+#
+#   proxy_client_frpc_proxies:
+#     # SSH, published on 127.0.0.1 of the server only:
+#     #   ssh -J <user>@<server> -p 22501 <user>@127.0.0.1
+#     - name: ssh
+#       local_port: 22
+#       remote_port: 22501              # 22501-22589 by convention for published ports
+#       # expose: loopback              # loopback (default) | public | none
+#     # HTTP under a path of the server's main domain, behind basic auth:
+#     #   https://<server main domain>/internal-network/predefined/frps/proxy/web/22001/
+#     - name: node_exporter
+#       local_port: 9100
+#       remote_port: 22001              # 22001-22089 by convention for Caddy paths
+#       caddy_path: true
+#       basic_auth:
+#         - name: prometheus
+#           password: "{{ some_secret }}"
+#     # HTTP on its own domain (DNS to the server is yours), through Caddy and frp's vhost:
+#     - name: app
+#       type: http
+#       local_port: 8080
+#       custom_domains:
+#         - app.example.tld
+
+proxy_client_frpc_proxies: []
+
 proxy_client_frpc_client_dashboard_port: 7400
-proxy_client_frpc_client_dashboard_user: username
-proxy_client_frpc_client_auth_method: token
+proxy_client_frpc_client_dashboard_user: "{{ common_username }}"

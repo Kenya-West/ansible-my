@@ -3,4 +3,4 @@ proxy_client:
   project:
     root: proxy-client
     paths:
-      frp: "{{ proxy_client.project.root }}/frp"
+      frpc: "{{ proxy_client.project.root }}/frpc"

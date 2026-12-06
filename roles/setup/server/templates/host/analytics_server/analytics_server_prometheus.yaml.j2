@@ -173,9 +173,11 @@ prometheus_server_scrape_configs:
       - files:
           - /etc/file_sd/frps_targets_*.yml
         refresh_interval: 30s
+    # frps_exporter_server_users (analytics_node secrets), checked by Caddy in
+    # front of frps' metricsServer; targets carry their __metrics_path__.
     basic_auth:
-      username: username # the same user name from frp_dashboard_user
-      password: <frp_dashboard_password of the nodes> # the same password as frp_dashboard_password
+      username: prometheus
+      password: "{% raw %}{{ frps_exporter_server_users | selectattr('name', 'equalto', 'prometheus') | map(attribute='password') | first }}{% endraw +%}"
     scheme: https
     metrics_path: /metrics
     tls_config:

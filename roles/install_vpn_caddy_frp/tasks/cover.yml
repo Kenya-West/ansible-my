@@ -1,0 +1,71 @@
+---
+# The cover of REALITY (install_vpn_caddy_caddy, cover/nginx.conf.j2) answers
+# the main domain itself and hands only its internal-services paths to Caddy.
+# wss clients request /~!frp of the main domain, so where there are some the
+# cover gets a location for it in cover/locations.d/frp.conf, the directory
+# its fake-site server includes. Without wss clients the file is removed: a
+# prober asking for /~!frp meets the fake site, not frp.
+#
+# Hosts without a running cover container (caddy_occupy_HTTPS, caddy_http_only,
+# caddy_cover_enabled: false) need nothing: Caddy answers 443 itself.
+
+- name: Read the state of the cover container
+  community.docker.docker_container_info:
+    name: "{{ frps_cover_container_name }}"
+  register: frps_cover_container
+
+- name: Hand /~!frp to Caddy in the cover
+  when:
+    - frps_cover_container.exists
+    - frps_cover_container.container.State.Running
+  vars:
+    __frps_cover_wanted: "{{ frps_clients | selectattr('protocol', 'equalto', 'wss') | list | length > 0 }}"
+  block:
+    - name: The cover must include cover/locations.d
+      ansible.builtin.command:
+        argv: [grep, -q, locations.d, "{{ frps_cover_conf_dir }}/nginx.conf"]
+      register: frps_cover_include
+      changed_when: false
+      failed_when: false
+      check_mode: false
+
+    - name: Fail, the cover predates cover/locations.d
+      ansible.builtin.fail:
+        msg: >-
+          The cover nginx of {{ inventory_hostname }} ({{ frps_cover_conf_dir }}/nginx.conf) does not
+          include cover/locations.d yet, so wss clients of frps
+          ({{ frps_clients | selectattr('protocol', 'equalto', 'wss') | map(attribute='client') | join(', ') }})
+          cannot reach it: run playbooks/reverse_proxy/caddy.yaml (or cover.yaml) on this host first.
+      when:
+        - __frps_cover_wanted | bool
+        - frps_cover_include.rc != 0
+
+    - name: Create cover/locations.d
+      ansible.builtin.file:
+        path: "{{ frps_cover_conf_dir }}/locations.d"
+        state: directory
+        mode: "0775"
+
+    - name: Render cover/locations.d/frp.conf
+      ansible.builtin.template:
+        src: "{{ role_path }}/cover/frp.conf.j2"
+        dest: "{{ frps_cover_conf_dir }}/locations.d/frp.conf"
+        mode: "0644"
+      register: frps_cover_conf_rendered
+      when: __frps_cover_wanted | bool
+
+    - name: Remove cover/locations.d/frp.conf
+      ansible.builtin.file:
+        path: "{{ frps_cover_conf_dir }}/locations.d/frp.conf"
+        state: absent
+      register: frps_cover_conf_removed
+      when: not (__frps_cover_wanted | bool)
+
+    # nginx -t reads the whole configuration as the running cover will.
+    - name: Check and reload the cover
+      ansible.builtin.shell:
+        cmd: >-
+          docker exec {{ frps_cover_container_name | quote }} nginx -t -q -c /etc/nginx/cover/nginx.conf
+          && docker exec {{ frps_cover_container_name | quote }} nginx -c /etc/nginx/cover/nginx.conf -s reload
+      changed_when: true
+      when: frps_cover_conf_rendered is changed or frps_cover_conf_removed is changed

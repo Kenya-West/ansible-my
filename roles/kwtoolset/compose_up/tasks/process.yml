@@ -38,6 +38,7 @@
         files:
           - docker-compose.yml
         state: present
+        remove_orphans: "{{ compose_remove_orphans | bool }}"
       async: "{{ compose_timeout }}"
       poll: 5
       register: compose_result
