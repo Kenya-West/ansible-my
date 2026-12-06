@@ -1,0 +1,15 @@
+// Managed by Ansible
+Unattended-Upgrade::Allowed-Origins {
+{% for o in unattended_upgrades_allowed_origins %}
+	"{{ o }}";
+{% endfor %}
+};
+Unattended-Upgrade::Package-Blacklist {
+{% for p in unattended_upgrades_blacklist %}
+	"{{ p }}";
+{% endfor %}
+};
+Unattended-Upgrade::Remove-Unused-Dependencies "{{ 'true' if unattended_upgrades_remove_unused_deps | bool else 'false' }}";
+// Automatic-Reboot is set per run in the APT_CONFIG files (default is false)
+Unattended-Upgrade::Automatic-Reboot-WithUsers "{{ 'true' if unattended_upgrades_reboot_with_users | bool else 'false' }}";
+Unattended-Upgrade::Automatic-Reboot-Time "now";

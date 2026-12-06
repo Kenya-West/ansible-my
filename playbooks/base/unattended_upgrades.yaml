@@ -1,0 +1,8 @@
+---
+- name: Install unattended-upgrades with timers
+  hosts: general_vps_prepare
+  become: true
+  become_user: root
+
+  roles:
+    - install_unattended_upgrades

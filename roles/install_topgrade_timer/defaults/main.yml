@@ -18,6 +18,8 @@ topgrade_apt_units:
   - apt-daily.service
   - apt-daily-upgrade.service
   - unattended-upgrades.service
+  - unattended-upgrades-daily.service
+  - unattended-upgrades-reboot.service
 
 # Extra topgrade steps to skip (`--disable <step>`). `containers` pulls fresh
 # images for every local Docker image, which is not wanted on hosts whose
