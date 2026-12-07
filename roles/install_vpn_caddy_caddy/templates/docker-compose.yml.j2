@@ -6,14 +6,20 @@ services:
     container_name: caddy
     cpus: 0.5
     mem_limit: 200m
-    ports:
-{# Port 80 is the cover's where it is active (caddy_cover_*, tasks/cover.yml). #}
-{% for port in caddy_external_ports_allowlist
-   if not (caddy_cover_active | bool and (port | string) is match('^(0[.]0[.]0[.]0:)?80:80(/tcp)?$')) %}
-      - "{{port}}"
-{% endfor %}
+{# Port 80 is the cover's where it is active (caddy_cover_*, tasks/cover.yml).
+   That can leave nothing to publish, and Compose rejects an empty `ports:`. #}
+{% set caddy_ports = caddy_external_ports_allowlist | map('string') | list %}
+{% if caddy_cover_active | bool %}
+{%   set caddy_ports = caddy_ports | reject('match', '^(0[.]0[.]0[.]0:)?80:80(/tcp)?$') | list %}
+{% endif %}
 {% if caddy_occupy_HTTPS is defined and caddy_occupy_HTTPS == true %}
-      - "443:443"
+{%   set caddy_ports = caddy_ports + ['443:443'] %}
+{% endif %}
+{% if caddy_ports %}
+    ports:
+{%   for port in caddy_ports %}
+      - "{{ port }}"
+{%   endfor %}
 {% endif %}
 
     environment:
