@@ -1,3 +1,7 @@
+# Node-side settings. Defaults for the role's settings are in
+# roles/install_vpn_caddy_remna/defaults/main.yml; this file holds the node
+# configuration and overrides. See the role README for their documentation.
+#
 # A value of remna_protocol_types (group_vars/all/0_defaults/protocols.yaml).
 remna_node_primary_protocol_type: "{{ remna_protocol_types.vless_reality_tcp }}"
 
@@ -68,27 +72,3 @@ remna_node_hops_defaults:
   egress:
     family: ipv4
     gateway: auto
-
-# The plumbing of the egress interface (roles/install_vpn_caddy_remna,
-# tasks/egress.yml): a Docker network of the remna container alone, whose
-# traffic is marked and routed out of the egress interface by a table of its
-# own; nothing else on the host changes route. The subnets must not overlap
-# anything the host routes (checked), the IPv4 one must stay private.
-remna_node_egress_network: remna-egress
-remna_node_egress_bridge: br-remna-eg
-remna_node_egress_subnet_ipv4: 10.247.241.0/29
-remna_node_egress_subnet_ipv6: fd52:656d:6e61:2401::/64
-# Firewall mark, routing table and the priority of its two ip rules (and
-# the one after it).
-remna_node_egress_mark: 9217        # 0x2401
-remna_node_egress_table: 2401
-remna_node_egress_rule_priority: 2401
-# How often the routes and marks are checked and put back, e.g. after
-# systemd-networkd reconfigured the interface.
-remna_node_egress_heal_interval: 60s
-# Asked from inside the remna container's network namespace after deploying,
-# and from the host, to see which address each leaves with. An IP literal, as
-# the host's resolver is not reachable from the container's namespace; the
-# answer carries an `ip=<address>` line (Cloudflare's trace).
-remna_node_egress_probe_url_ipv4: https://1.1.1.1/cdn-cgi/trace
-remna_node_egress_probe_url_ipv6: "https://[2606:4700:4700::1111]/cdn-cgi/trace"

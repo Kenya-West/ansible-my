@@ -780,8 +780,8 @@ Requirements
 Role Variables
 --------------
 
-Set in `inventory/group_vars/vpn_server_remnawave/`, or per panel in its
-`host_vars`; the role's `defaults/main.yml` holds the same names as fallbacks.
+Defaults are in `defaults/main.yml`; override them in
+`inventory/group_vars/vpn_server_remnawave/`, or per panel in its `host_vars`.
 
 ### Panel
 
@@ -797,7 +797,9 @@ Set in `inventory/group_vars/vpn_server_remnawave/`, or per panel in its
 
 ### Config profiles
 
-In `group_vars/vpn_server_remnawave/config_profiles.yaml`:
+Overrides and the profile composition are in
+`group_vars/vpn_server_remnawave/config_profiles.yaml`; defaults are in
+`defaults/main.yml`:
 
 | Variable | Default | Meaning |
 | --- | --- | --- |
@@ -821,7 +823,8 @@ In `group_vars/vpn_server_remnawave/config_profiles.yaml`:
 ### Tiers
 
 In `group_vars/all/0_defaults/tiers.yaml` (`vpn_tiers`, `vpn_node_tiers_defaults`),
-a node's host_vars (`vpn_node_tiers`) and
+a node's host_vars (`vpn_node_tiers`); the panel's `vpn_server_remnawave_tiers*`
+default in `defaults/main.yml` and are overridden in
 `group_vars/vpn_server_remnawave/tiers.yaml`; see [Tiers](#tiers):
 
 | Variable | Default | Meaning |
@@ -841,7 +844,9 @@ a node's host_vars (`vpn_node_tiers`) and
 
 ### Hops and local traffic
 
-In `group_vars/vpn_server_remnawave/routing_local.yaml` and `hosts.yaml`; see
+Routing locals in `group_vars/vpn_server_remnawave/routing_local.yaml`; host
+hops default in `defaults/main.yml` and are overridden in
+`group_vars/vpn_server_remnawave/hosts.yaml`; see
 [Hops between nodes](#hops-between-nodes):
 
 | Variable | Default | Meaning |
@@ -862,7 +867,8 @@ Node side, in a node's host_vars: `remna_node_hops` (`from`, `hidden`,
 
 ### Nodes
 
-Panel side, in `group_vars/vpn_server_remnawave/nodes.yaml`:
+Panel side: defaults in `defaults/main.yml`, overrides in
+`group_vars/vpn_server_remnawave/nodes.yaml`:
 
 | Variable | Default | Meaning |
 | --- | --- | --- |
@@ -884,6 +890,9 @@ Node side, in `group_vars/vpn_caddy/remna.yaml` or a node's host_vars:
 | `remna_node_panel_exclusive_profile` | `''` | The exclusive profile of a node of `vps_exclusive` |
 
 ### Hosts
+
+Defaults in `defaults/main.yml`; overrides in
+`group_vars/vpn_server_remnawave/hosts.yaml`.
 
 | Variable | Default | Meaning |
 | --- | --- | --- |

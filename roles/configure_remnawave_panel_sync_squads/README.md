@@ -11,7 +11,8 @@ squads in step.
 Variables
 ---------
 
-Set in `inventory/group_vars/vpn_server_remnawave/squads_sync.yaml`.
+Defaults in `defaults/main.yml`; set overrides in
+`inventory/group_vars/vpn_server_remnawave/squads_sync.yaml` or host_vars.
 
 | Variable | Default | Meaning |
 |---|---|---|

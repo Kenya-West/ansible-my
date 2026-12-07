@@ -1,29 +1,18 @@
+# Snippets stage. Defaults for the role's settings are in
+# roles/configure_remnawave_panel_generate_setup/defaults/main.yml; this file
+# holds the snippet contents and overrides. See the role README.
+#
 # Names of the panel snippets the generated configuration is written into.
 # Override them per panel in host_vars.
-vpn_server_remnawave_snippets_key_outbounds_all: outbounds_all_prod_1
-vpn_server_remnawave_snippets_key_rules_all: rules_all_prod_1
 vpn_server_remnawave_snippets_key_balancers_all: balancers_all_prod_1
 vpn_server_remnawave_snippets_key_outbounds_default: outbounds_default_prod_1
 vpn_server_remnawave_snippets_key_rules_default: rules_default_prod_1
 vpn_server_remnawave_snippets_key_outbounds_warp: outbounds_warp_prod_1
 vpn_server_remnawave_snippets_key_rules_warp: rules_warp_prod_1
 
-# Whether to push the regenerated snippets into the config profiles that embed
-# them. It can be: on_change, never, always.
-vpn_server_remnawave_snippets_sync: on_change
-
 # ---------------------------------------------------------------------------
 # Snippets written as they are
 # ---------------------------------------------------------------------------
-
-# Every snippet here replaces the panel's content of that name as a whole.
-# outbounds_all and rules_all are not among them: their outbounds need the
-# protocol templates rendered per exit, and their rules the route ids the hosts
-# carry, so the role builds and merges those two (see below).
-# Whole snippet definitions normally live beside their references in the
-# config profile composition (config_profiles.yaml). This list is for extra
-# standalone snippets not part of that composition.
-vpn_server_remnawave_snippets_whole: []
 
 vpn_server_remnawave_snippets_outbounds_default:
   - tag: DIRECT
@@ -129,22 +118,11 @@ vpn_server_remnawave_snippets_exits: >-
 # outbounds_all
 # ---------------------------------------------------------------------------
 
-# Outbound tags are
-#   <prefix>-<region code>-<protocol>-<NNN>   location exits, numbered per region
-#                                            and protocol in domain index order
-#   <prefix>-<geo code>-<protocol>-all       all exits; subsequent domains in
-#                                            the same group append -2, -3, ...
-# where <protocol> is the last of remna_protocol_types.<key>.parts, e.g.
-# out-chain-eu-tcp-001, out-chain-ru-xhttp-001, out-chain-global-tcp-all,
-# out-chain-ru-tcp-all. A geo without a region code of its own keeps its name.
-#
-# The role owns outbounds_all and rules_all whole and replaces their contents
-# on every run, so anything added to them by hand is gone after the next one.
-# Generated route ids must fall inside vpn_server_remnawave_snippets_vless_route_id_range.
-vpn_server_remnawave_snippets_outbound_tag_prefix: out-chain
+# Outbound tag scheme: see
+# roles/configure_remnawave_panel_generate_setup/defaults/main.yml. These two
+# set the numeric width and the suffix of all-exit tags.
 vpn_server_remnawave_snippets_outbound_tag_index_width: 3
 vpn_server_remnawave_snippets_outbound_tag_all_suffix: all
-vpn_server_remnawave_snippets_vless_route_id_range: [400, 999]
 
 # Every exit with its outbound tag, in the order written. The role renders each
 # from its template with node_address set to the exit's address.

@@ -42,6 +42,3 @@
 #         - app.example.tld
 
 proxy_client_frpc_proxies: []
-
-proxy_client_frpc_client_dashboard_port: 7400
-proxy_client_frpc_client_dashboard_user: "{{ common_username }}"

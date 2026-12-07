@@ -413,11 +413,9 @@ class GenerationTests(unittest.TestCase):
             self.assertEqual(host['sni'], '')
             self.assertIs(host['override_sni_from_address'], True)
 
-    def test_fingerprint_defaults_and_inventory_are_firefox(self):
-        for path in (ROLE / 'defaults/main.yml',
-                     ROLE.parents[1] / 'inventory/group_vars/vpn_server_remnawave/hosts.yaml'):
-            self.assertEqual(yaml.safe_load(path.read_text())['vpn_server_remnawave_hosts_fingerprint'],
-                             'firefox')
+    def test_fingerprint_default_is_firefox(self):
+        defaults = yaml.safe_load((ROLE / 'defaults/main.yml').read_text())
+        self.assertEqual(defaults['vpn_server_remnawave_hosts_fingerprint'], 'firefox')
 
     def test_unused_exclusive_protocol_not_generated(self):
         self.options['exclude'] = [{'exit': 'net-europe-2.example.test',

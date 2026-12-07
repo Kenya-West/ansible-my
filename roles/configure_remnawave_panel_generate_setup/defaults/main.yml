@@ -2,9 +2,8 @@
 ---
 # defaults file for roles/configure_remnawave_panel_generate_setup
 #
-# Every variable here is normally set in
-# inventory/group_vars/vpn_server_remnawave/. These are the fallbacks that
-# keep the role usable on its own.
+# Override these in inventory/group_vars/vpn_server_remnawave/ or host_vars; the
+# defaults keep the role usable on its own.
 #
 # The role configures the panel of the host it runs against, with the nodes
 # whose host_relations resolve to that host.
@@ -39,31 +38,75 @@ vpn_server_remnawave_tags:
     primary_filter: true
 
 # --- what the nodes are read from -------------------------------------------
+# Which Ansible group the nodes are taken from.
 vpn_server_remnawave_hosts_node_group: vpn_caddy
-# The relation a node names its panel by - the one its remna playbook
-# resolves, so a node is published on the panel it registers with.
+
+# The relation a node names its panel by, the one its remna playbook resolves:
+# host_relations.<group>.components.<component>, then host_relations.<group>,
+# then host_relations.default. A node is published on the panel it registers with.
 vpn_server_remnawave_hosts_node_relation_group: vpn_server_remnawave
 vpn_server_remnawave_hosts_node_relation_component: remna
+
+# What property of domains_keys to use for the remna_node domain type. It can be: main, remna_node, or else
 vpn_server_remnawave_hosts_node_manage_key: remna_node
-vpn_server_remnawave_hosts_node_manage_domain_types_direct_filter:
-  - "{{ vpn_deployment_domain_prefix.net_location.type }}"
+
+# Which domain types to use for the remna_node domain type. Taken from vpn_deployment_domain_prefix.
+# These are the domains a node is entered through when it relays for someone else,
+# so they are what the generated chain hosts are addressed by.
 vpn_server_remnawave_hosts_node_manage_domain_types_specific_filter:
   - "{{ vpn_deployment_domain_prefix.chain_location.type }}"
+
+# Which domain types a node's own, direct Remnawave Host is published on.
+# One Remnawave Host is generated per distinct domain here, bound to every
+# Ansible host that publishes it - several nodes behind one round-robin
+# domain stay a single Host in the panel.
+vpn_server_remnawave_hosts_node_manage_domain_types_direct_filter:
+  - "{{ vpn_deployment_domain_prefix.net_location.type }}"
 
 # --- config profiles --------------------------------------------------------
 # Built in inventory/group_vars/vpn_server_remnawave/config_profiles.yaml.
 #
+# A node activates exactly one config profile, chosen by its scope and the
+# protocol it serves (remna_node_primary_protocol_type):
+#
+#   global     a node of the global censorship geo -> the base profile itself
+#              (Default-Profile, Default-xHTTP)
+#   location   a node of any other geo -> Reverse-<CODE>, one per location some
+#              node is in (Reverse-RU, Reverse-RU-xHTTP), gone with its last node
+#   exclusive  a node of the vps_exclusive group -> the exclusive profile it
+#              names in remna_node_panel_exclusive_profile, out of the panel's
+#              vpn_server_remnawave_config_profiles_exclusive (host_vars)
+#
+# Every variant holds the base profile's inbounds under tags of its own
+# (VLESS_TCP_REALITY_REVERSE_RU, VLESS_TCP_REALITY_XENUS) - the panel keeps
+# inbound tags unique - and the ordered composition fragments whose selectors
+# pick it (WARP for the global geo only).
+#
+# A profile is found in the panel by the tag of its inbound, and failing that by
+# its name. Never rename the inbound of a live profile: the panel deletes the old
+# inbound, and with it its place in every internal squad.
+#
+# Nothing here is repeated from elsewhere: the snippet names come from
+# snippets.yaml, the serverNames from server_names.yaml and the REALITY private
+# keys from the panel's host_vars (vpn_server_remnawave_inbounds_private_keys).
+
 # One base profile per protocol, as {protocol, name, variant_suffix, inbounds,
 # config (optional)}: rendered as it is for the global scope, and as a variant
 # for every location and exclusive scope some node of that protocol is in.
 vpn_server_remnawave_config_profiles_base: []
-# The variant of a location (a censorship geo; {code} is its region code
-# upper-cased, {geo} its name): Reverse-RU, VLESS_TCP_REALITY_REVERSE_RU.
+
+# ---------------------------------------------------------------------------
+# Scopes
+# ---------------------------------------------------------------------------
+# The variant of a location - any censorship geo but global. {code} is the
+# geo's region code upper-cased (vpn_deployments_region_codes: russia -> RU),
+# {geo} its name: Reverse-RU with VLESS_TCP_REALITY_REVERSE_RU.
 vpn_server_remnawave_config_profiles_location:
   name: Reverse-{code}
   inbound_suffix: REVERSE_{code}
-# The exclusive profiles of this panel, as {name, inbound_suffix}; a node of
-# the exclusive group names its own in remna_node_panel_exclusive_profile.
+# The exclusive profiles are the panel's own, in its host_vars, as
+# {name, inbound_suffix}; a node of this group names one of them in
+# remna_node_panel_exclusive_profile (host_vars/<node>/vpn_caddy/remna.yaml).
 vpn_server_remnawave_config_profiles_exclusive: []
 vpn_server_remnawave_config_profiles_exclusive_group: vps_exclusive
 # Ordered named configuration fragments, each with config, optional profiles
@@ -73,90 +116,189 @@ vpn_server_remnawave_config_profiles_composition: []
 # The REALITY private key of an inbound tag, and the key of every other one.
 vpn_server_remnawave_config_profiles_private_keys: {}
 vpn_server_remnawave_config_profiles_private_key_common: ''
-# Whether a generated profile may take over a profile holding its inbound or
-# name that does not carry the primary tags.
+# Generated profiles carry every tag of vpn_server_remnawave_tags, and only
+# profiles carrying all its primary_filter tags are the role's: those are the
+# ones it updates, retires and cleans.
+#
+# A generated profile whose inbound or name a profile without those tags already
+# has is left out and reported. Set this to true to take such profiles over (and
+# tag them), e.g. once, to adopt profiles made by hand before the tags existed.
 vpn_server_remnawave_config_profiles_adopt_untagged: false
 # What to do with profiles carrying the primary tags that the inventory no
-# longer produces, once no node it still produces activates them. It can be:
-# ignore, delete.
+# longer produces - a location whose last node is gone. Profiles cannot be
+# disabled, only deleted, and never while a node the inventory still produces
+# activates them. It can be: ignore, delete.
 vpn_server_remnawave_config_profiles_prune: ignore
-# Profiles never deleted by pruning or cleaning, on top of the ones a node
-# activates. The panel reserves Default-Profile: it cannot be created again.
+# Profiles never deleted, by pruning or cleaning, on top of the ones a node
+# still activates. The panel reserves the name Default-Profile: a profile of
+# that name can be updated and taken over, but not created, so deleting it
+# loses the name for good.
 vpn_server_remnawave_config_profiles_protected:
   - Default-Profile
 
 # --- internal squads ---------------------------------------------------------
-# The squads granted the inbounds of the profiles a selector picks, as
-# {squad, profiles}: the audience of those profiles' exits. The role also
-# grants each squad the inbounds of the entry nodes its chains go through, as
-# an entry carries only the users of its own inbounds.
-# Only ever adds inbounds; a missing squad is created. Tier squads are apart.
+# The internal squads granted the inbounds of the profiles a selector picks, as
+# {squad, profiles}. A user reaches an inbound only through a squad, so a new
+# profile's inbounds are granted before any node switches to them. Squads are
+# made by hand and hold the users: this only adds inbounds to the squads named
+# here and never removes one (a missing squad is created empty first). The
+# tier squads are the role's own and must not be named here (tiers.yaml).
+#
+# The role also grants each squad the inbounds of the entry nodes its chains go
+# through, as an entry carries only the users of its own inbounds.
+#
+# A chain into an exclusive exit is shown only to squads granted the exit's
+# primary profile, and advertises its exclusive variant matching the entry's
+# transport. Selecting the whole scope grants both TCP and xHTTP inbounds.
 vpn_server_remnawave_internal_squads_inbounds: []
 
 # --- tiers ------------------------------------------------------------------
-# The tiers (normally vpn_tiers of group_vars/all, as {name, title,
-# level, description}); a tier covers every tier of a lower level. Empty
-# turns tiers off: every node is for everyone and no tier squad is made.
-# A node's own tiers are vpn_node_tiers ({allow, min_level, max_level, deny}) over
-# vpn_node_tiers_defaults, read from the node's hostvars.
+# Tiers in the Remnawave panel
+# (roles/configure_remnawave_panel_generate_setup, squads stage)
+#
+# The tiers themselves are vpn_tiers (group_vars/all/0_defaults/tiers.yaml),
+# and every node says which it is for in vpn_node_tiers. In the panel:
+#
+#   - a node activates the inbound of its tier set: the usual tag when it is
+#     for every tier (VLESS_TCP_REALITY), else one with the set's suffix
+#     (VLESS_TCP_REALITY_TIER_PRO: pro and every tier covering it;
+#     ..._TIER_ONLY_PRO: pro alone), held in the same profile;
+#   - every tier has an internal squad, holding the inbounds of every tier set
+#     containing its tier - a tier covering another reaches its nodes - in the global profiles
+#     (Basic, ..., Ultra); and with vpn_tiers_reverse, in the profiles of a
+#     location, per location some node of this panel is in (Basic-Reverse-RU,
+#     ..., Ultra-Reverse-RU over Reverse-RU and Reverse-RU-xHTTP);
+#   - a direct host is attached to its node's inbound, so it shows to exactly
+#     the tiers reaching the node; a chain host is shown (allow_only) to the
+#     tiers reaching both its entry and its exit.
+#
+# Empty turns tiers off: no tier squad, every inbound for everyone.
 vpn_server_remnawave_tiers: []
-# The internal squad of a tier: {name} and {title} of the tier. 2 to 30
-# letters, digits, spaces, dashes and underscores. A tier squad is found by
-# its TIER:<NAME> tag first, so changing this renames the squads in place.
+# The internal squad of a tier, from its {name} and {title}: 2 to 30 letters,
+# digits, spaces, dashes and underscores. The squads carry the role's primary
+# tags and TIER:<NAME>, by which they are found again: changing this renames
+# them in place, members and all.
 vpn_server_remnawave_tiers_squad_name: '{title}'
-# The config profiles whose inbounds the global line of tier squads (Basic,
-# ..., Ultra) is granted (a profile selector, as in
-# vpn_server_remnawave_internal_squads_inbounds); exclusive profiles stay with
-# their own squads, locations have reverse lines.
+# The config profiles the global line's squads get inbounds of. Locations
+# have reverse lines of their own; exclusive profiles (Xenus-team, ...) stay
+# with their own squads - add `exclusive` to sell them as part of the tiers.
 vpn_server_remnawave_tiers_profiles:
   kind: [global]
-# A line of tier squads per location some node is in, over that location's
-# profiles, for its reverse users: {name}, {title}, {code} (RU), {geo}.
+# A line of tier squads per location of this panel's nodes, for reverse users,
+# named by vpn_tiers_reverse.title ({name}, {title}, {code}, {geo}). Their tag
+# is TIER:<NAME>:REVERSE_<CODE>, so a new name renames them in place, and the
+# line of a location whose last node is gone is retired like a tier.
 vpn_server_remnawave_tiers_reverse: true
 vpn_server_remnawave_tiers_reverse_squad_name: '{title}-Reverse-{code}'
-# The inbound tag suffix of a tier set other than every tier: {tiers} is the
-# tier with every tier covering it (VLESS_TCP_REALITY_TIER_PRO: pro and up)
-# or ONLY and every tier of another set (..._TIER_ONLY_PRO). Never change it while
-# nodes use such inbounds: the panel deletes a renamed inbound from every squad.
+# The tag suffix of the inbounds of a tier set other than every tier.
+# {tiers} is the tier with every tier covering it (VLESS_TCP_REALITY_TIER_PRO:
+# pro and up) or ONLY and every tier of another set (..._TIER_ONLY_PRO).
+# Never change it while nodes use such inbounds: the panel deletes a renamed
+# inbound, and with it its place in every squad.
 vpn_server_remnawave_tiers_inbound_suffix: 'TIER_{tiers}'
-# What to do with the role's tier squads (primary tags and a TIER:<NAME> tag)
-# whose tier vpn_tiers no longer has. It can be: ignore, delete_empty (only
-# squads without members), delete.
+# The role's tier squads whose tier is gone from vpn_tiers. It can be:
+#   ignore        leave them
+#   delete_empty  delete those without members, report the rest
+#   delete        delete them, members or not (they lose what it gave them)
 vpn_server_remnawave_tiers_squads_prune: delete_empty
-# A tier whose squad (of the global line) every user of the panel is added to (a bulk action of
-# the panel, queued), e.g. ultra once when tiers are introduced. Users keep
-# their other squads. Empty adds no one.
+# Add every user of the panel to the squad of this tier of the global line (a queued bulk action;
+# users keep their other squads), when its squad has fewer members than the
+# panel has users. Meant for once, e.g. -e vpn_server_remnawave_tiers_assign_all_users=ultra
+# when tiers are introduced. Empty adds no one.
 vpn_server_remnawave_tiers_assign_all_users: ''
 
 # --- nodes ------------------------------------------------------------------
-# How each node is named and reached is set on the node side, in
-# group_vars/vpn_caddy (remna_node_panel_*). These are the panel side.
+# Remnawave Nodes generated by
+# playbooks/anti_censorship/server/remnawave_generate_nodes.yaml: one per host
+# of vpn_server_remnawave_hosts_node_group whose host_relations resolve to the
+# panel (see hosts.yaml). How each node is named and reached is set on the node
+# side, in group_vars/vpn_caddy/remna.yaml (remna_node_panel_*).
 #
-# A node the panel does not have yet is always created disabled, unless this
-# is 'enabled'. It can be: present, disabled, enabled.
-vpn_server_remnawave_nodes_publish_state: present
-# Whether a generated node may take over a node of the same name that does
-# not carry the primary tags.
+# Generated nodes carry every tag of vpn_server_remnawave_tags (main.yaml), and
+# only nodes carrying all its primary_filter tags are the role's: those are the
+# ones it updates, retires and cleans.
+#
+# A generated node whose name a node without those tags already has is left
+# out and reported. Set this to true to take such nodes over (and tag them),
+# e.g. once, to adopt nodes registered by hand before the tags existed.
 vpn_server_remnawave_nodes_adopt_untagged: false
+# The state generated nodes are published in. A node the panel does not have
+# yet is always created disabled, except with enabled. It can be:
+#   present:  created disabled, then left in whatever state the panel has, so a
+#             node switched on by hand in the panel stays on
+#   disabled: created disabled and disabled again on every run
+#   enabled:  created enabled and re-enabled on every run, so one switched off by
+#             hand in the panel comes back on; retired nodes stay disabled
+vpn_server_remnawave_nodes_publish_state: present
 # What to do with nodes carrying the primary tags that the inventory no longer
 # produces. It can be: ignore, disable, delete.
 vpn_server_remnawave_nodes_prune: disable
+# The config profile a node activates is the one of its scope and protocol
+# (config_profiles.yaml): Default-Profile, Reverse-RU, an exclusive one. A
+# node lists a subset of its inbounds, by their base tags, in
+# remna_node_panel_inbounds (group_vars/vpn_caddy/remna.yaml).
 
 # --- hosts ------------------------------------------------------------------
-# A host the panel does not have yet is always created disabled, unless this
-# is 'enabled'. It can be: present, disabled, enabled.
-vpn_server_remnawave_hosts_publish_state: present
-# Whether a generated host may take over a host of the same remark that does
-# not carry the primary tags.
+# ---------------------------------------------------------------------------
+# Publishing
+# ---------------------------------------------------------------------------
+# Generated hosts carry every tag of vpn_server_remnawave_tags (main.yaml), and
+# only hosts carrying all its primary_filter tags are the role's: those are the
+# ones it updates, retires and cleans.
+#
+# A generated host whose remark a host without those tags already has is left
+# out and reported. Set this to true to take such hosts over (and tag them),
+# e.g. once, to adopt hosts published before the tags existed.
 vpn_server_remnawave_hosts_adopt_untagged: false
+
+# The state generated Remnawave Hosts are published in. A host the panel does
+# not have yet is always created disabled, except with enabled. It can be:
+#   present:  created disabled, then left in whatever state the panel has, so a
+#             host switched on by hand in the panel stays on
+#   disabled: created disabled and disabled again on every run
+#   enabled:  created enabled and re-enabled on every run, so one switched off by
+#             hand in the panel comes back on; retired hosts stay disabled
+vpn_server_remnawave_hosts_publish_state: present
+
+# A direct host takes its exit's profile. A chain host takes its exit's access
+# scope (global, location or exclusive), using the entry's transport.
+# The entry node still activates its own scope's profile for server routing,
+# so the squads shown a chain are also granted the entry's inbounds (squads
+# stage), and hosts are allow_only the squads granted their exit's scope.
 vpn_server_remnawave_hosts_port: 443
 vpn_server_remnawave_hosts_fingerprint: firefox
+
+# Human labels used to build host remarks, keyed by the domain label
+# (net-europe-1, chain-russia-1). A domain that is not listed is named
+# "<flag> <REGION CODE>-<n>" - the flag of the country its nodes are in, the
+# region code of vpn_deployments_region_codes and its position among the
+# domains of that region, counted from one in domain-index order
+# (net-asia-2 -> 🇰🇿 AS-1, net-asia-4 -> 🇰🇿 AS-2). So the panel is readable
+# without this being filled in at all.
+#
+# Remarks are how the role finds the hosts it owns again. Point a label at the
+# remark an existing host already has to make the role adopt that host instead
+# of creating a second one beside it (see vpn_server_remnawave_hosts_adopt_untagged
+# for a host without the primary tags). A domain that must keep its name
+# through the renumbering of its region belongs here too.
 vpn_server_remnawave_hosts_labels: {}
+#  net-europe-1: "🇩🇪 EU-1"
+#  chain-russia-1: "RU-1"
+
+# A chain host's remark is "<exit name><separator><entry name>"
+# (🇰🇿 AS-1 | by 🇷🇺 RU-1).
 vpn_server_remnawave_hosts_remark_chain_separator: ' | by '
-# The remark of an exit of an exclusive profile, numbered within that profile.
+
+# The exits of an exclusive profile are numbered among themselves, per profile,
+# and named by this format, {name} being the generated "<flag> <CODE>-<n>" and
+# {profile} the exclusive profile: "🇨🇿 EU-1 · Xenus-team". A remark has to be
+# unique panel-wide, and an exclusive squad sees only its own exits.
 vpn_server_remnawave_hosts_remark_exclusive_format: '{name} · {profile}'
+
 # Appended to the generated name of a node whose own traffic leaves through an
-# egress interface in this family (remna_node_hops.egress.family).
+# egress interface (remna_node_hops.egress) in this family, while clients
+# reach it over IPv4: "🇳🇱 EU-6 (IPv6)". A name from
+# vpn_server_remnawave_hosts_labels is left as written.
 vpn_server_remnawave_hosts_remark_egress_suffix:
   ipv6: ' (IPv6)'
 
@@ -190,18 +332,43 @@ vpn_server_remnawave_hosts_order:
 # produces. It can be: ignore, disable, delete.
 vpn_server_remnawave_hosts_prune: delete
 
-# Which nodes a generated chain host is bound to. Its client-facing profile
-# follows the exit's access scope and the entry's transport; bind to the entry.
-# It can be: entry, exit, both, none.
+# ---------------------------------------------------------------------------
+# Chains
+# ---------------------------------------------------------------------------
+# Which nodes a chain host is bound to. The client connects to the entry,
+# whose active inbound must be transport/REALITY-compatible with the host's
+# advertised profile. It can be: entry, exit, both, none.
 vpn_server_remnawave_hosts_chain_bind_nodes: entry
 
+# Every exit gets its own direct Remnawave Host. On top of that it is published
+# again through the chain domain of every node that may act as a chain entry,
+# so the same exit can be reached the long way round.
 vpn_server_remnawave_hosts_chain:
+  # Existing direction: entries in these countries can relay to usable exits.
+  # They must publish a domain selected by the specific domain-type filter.
   entry_country_codes:
     - RU
-  # Additionally offer shared global chain domains to non-global exits only.
+
+  # Opposite direction: shared global-geo nodes also act as entries, but only
+  # for non-global exits (e.g. RU-1 | by EU-1 or RU-1 | by AS-1). This uses
+  # their chain-location domains; no country allowlist maintenance is needed.
+  # Exclusive global nodes are NOT added as entries, to protect their access.
+  # Set false to restore the country-selected entry pool alone.
   entry_global_for_non_global: true
+
+  # Do not chain an exit through an entry in its own country: there is no
+  # "RU-1 by RU-2", only "AS-1 by RU-2".
   skip_same_country: true
+
+  # Pairs never to generate, on top of the rule above. Each item names an exit
+  # by its direct domain, and the entry domains to skip for it; entries: '*'
+  # leaves that exit out of chaining altogether.
   exclude: []
+  #  - exit: net-europe-15.123987465.xyz
+  #    entries: '*'
+  #  - exit: net-asia-1.123987465.xyz
+  #    entries:
+  #      - chain-russia-7.123987465.xyz
 
 # Generated finalmask, off unless the inventory turns it on. See the role's
 # README and group_vars/vpn_server_remnawave/final_mask.yaml.
@@ -211,7 +378,18 @@ vpn_server_remnawave_final_mask:
   outbounds:
     enabled: false
 
+# ---------------------------------------------------------------------------
+# VLESS route ids
+# ---------------------------------------------------------------------------
+# Route ids are computed, not stored: a chained exit's id is the base plus its
+# position in the ordered list of chained exits (by region, then protocol, then
+# domain). Adding or removing a chained exit therefore renumbers the ones after
+# it - the rules snippet is regenerated in the same run, so panel and rules stay
+# in step, but anything outside this repo that hardcodes an id will not.
 vpn_server_remnawave_hosts_vless_route_id_base: 400
+
+# Route id put on every direct host. Leave empty to publish direct hosts
+# without a route id at all.
 vpn_server_remnawave_hosts_vless_route_id_direct: 2
 
 # --- cleaning (tasks_from: clean_hosts) -------------------------------------
@@ -222,32 +400,57 @@ vpn_server_remnawave_hosts_clean_state: absent
 vpn_server_remnawave_hosts_clean_confirm: false
 
 # --- cleaning (tasks_from: clean_nodes) -------------------------------------
-# What happens to the nodes carrying the primary tags. It can be: absent,
-# disabled.
+# playbooks/anti_censorship/server/remnawave_clean_nodes.yaml. It can be:
+# absent, disabled.
 vpn_server_remnawave_nodes_clean_state: absent
 # Skip the confirmation prompt.
 vpn_server_remnawave_nodes_clean_confirm: false
 
 # --- cleaning (tasks_from: clean_config_profiles) ---------------------------
-# Skip the confirmation prompt.
+# playbooks/anti_censorship/server/remnawave_clean_config_profiles.yaml: skip
+# the confirmation prompt.
 vpn_server_remnawave_config_profiles_clean_confirm: false
 
 # --- snippets ---------------------------------------------------------------
 # The contents are built in inventory/group_vars/vpn_server_remnawave/snippets.yaml;
 # without it there are no outbounds, rules or other snippets to write.
+# Names of the panel snippets the generated configuration is written into.
+# Override them per panel in host_vars.
 vpn_server_remnawave_snippets_key_rules_all: rules_all_prod_1
 vpn_server_remnawave_snippets_key_outbounds_all: outbounds_all_prod_1
 # A remna_protocol_types.<key>.full value.
 vpn_server_remnawave_snippets_default_protocol_type: vless-reality-tcp
 # Every exit's outbound, as {kind, address, protocol, template, tag}.
 vpn_server_remnawave_snippets_outbounds_plan: []
-# Snippets written as they are, as {name, snippet}.
+# Every snippet here replaces the panel's content of that name as a whole.
+# outbounds_all and rules_all are not among them: their outbounds need the
+# protocol templates rendered per exit, and their rules the route ids the hosts
+# carry, so the role builds and merges those two (see below).
+# Whole snippet definitions normally live beside their references in the
+# config profile composition (config_profiles.yaml). This list is for extra
+# standalone snippets not part of that composition.
 vpn_server_remnawave_snippets_whole: []
+# Outbound tags are
+#   <prefix>-<region code>-<protocol>-<NNN>   location exits, numbered per region
+#                                            and protocol in domain index order
+#   <prefix>-<geo code>-<protocol>-all       all exits; subsequent domains in
+#                                            the same group append -2, -3, ...
+# where <protocol> is the last of remna_protocol_types.<key>.parts, e.g.
+# out-chain-eu-tcp-001, out-chain-ru-xhttp-001, out-chain-global-tcp-all,
+# out-chain-ru-tcp-all. A geo without a region code of its own keeps its name.
+#
+# The role owns outbounds_all and rules_all whole and replaces their contents
+# on every run, so anything added to them by hand is gone after the next one.
+# Generated route ids must fall inside vpn_server_remnawave_snippets_vless_route_id_range.
 vpn_server_remnawave_snippets_outbound_tag_prefix: out-chain
 vpn_server_remnawave_snippets_vless_route_id_range: [400, 999]
+# Whether to push the regenerated snippets into the config profiles that embed
+# them. It can be: on_change, never, always.
 vpn_server_remnawave_snippets_sync: on_change
 
-# --- hops and local traffic -------------------------------------------------
+# ---------------------------------------------------------------------------
+# Hops between nodes (remna_node_hops, group_vars/vpn_caddy/remna.yaml)
+# ---------------------------------------------------------------------------
 # Built in inventory/group_vars/vpn_server_remnawave/routing_local.yaml and
 # hosts.yaml; see the README's Hops section.
 #
@@ -258,10 +461,14 @@ vpn_server_remnawave_routing_local_outbound: out-warp-socks
 # Per geo the balanced paths end in (and global): {probeUrl, probeInterval,
 # enableConcurrency} of the observatory of a profile that balances hops.
 vpn_server_remnawave_hosts_hops_observatory: {}
+# Tags of what the model adds for hops: outbounds handing a route other than 0
+# to the next node (<prefix>-<NNN>-<label>), and the balancers of nodes with
+# several hidden next hops (<prefix>-<route id>).
 vpn_server_remnawave_hosts_hops_outbound_tag_prefix: out-hop
 vpn_server_remnawave_hosts_hops_balancer_tag_prefix: bal-hop
-# The user the chain outbounds authenticate as, by username; verify checks its
-# squads reach every node chain outbounds dial when it is set.
+# The username of the user the chain outbounds authenticate as
+# (service_user_id is its VLESS UUID). When set, verify checks that its
+# internal squads hold an inbound of every node a chain outbound dials.
 vpn_server_remnawave_service_user_name: ''
 # Run every generated profile, its snippets expanded, through `xray run -test`
 # of the node image before anything is written (needs Docker on the controller).

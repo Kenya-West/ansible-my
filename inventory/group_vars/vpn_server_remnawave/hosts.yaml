@@ -1,46 +1,12 @@
+# Overrides for the hosts stage. Defaults are in
+# roles/configure_remnawave_panel_generate_setup/defaults/main.yml; see the role
+# README for their documentation.
+#
 # It can be: api_token, caddy_custom_path
 vpn_server_remnawave_access_mode: caddy_custom_path
 
 # The panel configured is always the vpn_server_remnawave host the playbook
 # runs against, with the nodes whose host_relations resolve to it.
-
-# Which Ansible group the nodes are taken from.
-vpn_server_remnawave_hosts_node_group: vpn_caddy
-
-# The relation a node names its panel by, the one its remna playbook resolves:
-# host_relations.<group>.components.<component>, then host_relations.<group>,
-# then host_relations.default. A node is published on the panel it registers with.
-vpn_server_remnawave_hosts_node_relation_group: vpn_server_remnawave
-vpn_server_remnawave_hosts_node_relation_component: remna
-
-# What property of domains_keys to use for the remna_node domain type. It can be: main, remna_node, or else
-vpn_server_remnawave_hosts_node_manage_key: remna_node
-
-# Which domain types to use for the remna_node domain type. Taken from vpn_deployment_domain_prefix.
-# These are the domains a node is entered through when it relays for someone else,
-# so they are what the generated chain hosts are addressed by.
-vpn_server_remnawave_hosts_node_manage_domain_types_specific_filter:
-  - "{{ vpn_deployment_domain_prefix.chain_location.type }}"
-
-# Which domain types a node's own, direct Remnawave Host is published on.
-# One Remnawave Host is generated per distinct domain here, bound to every
-# Ansible host that publishes it - several nodes behind one round-robin
-# domain stay a single Host in the panel.
-vpn_server_remnawave_hosts_node_manage_domain_types_direct_filter:
-  - "{{ vpn_deployment_domain_prefix.net_location.type }}"
-
-# ---------------------------------------------------------------------------
-# Publishing
-# ---------------------------------------------------------------------------
-
-# Generated hosts carry every tag of vpn_server_remnawave_tags (main.yaml), and
-# only hosts carrying all its primary_filter tags are the role's: those are the
-# ones it updates, retires and cleans.
-#
-# A generated host whose remark a host without those tags already has is left
-# out and reported. Set this to true to take such hosts over (and tag them),
-# e.g. once, to adopt hosts published before the tags existed.
-vpn_server_remnawave_hosts_adopt_untagged: false
 
 # The state generated Remnawave Hosts are published in. A host the panel does
 # not have yet is always created disabled, except with enabled. It can be:
@@ -50,135 +16,6 @@ vpn_server_remnawave_hosts_adopt_untagged: false
 #   enabled:  created enabled and re-enabled on every run, so one switched off by
 #             hand in the panel comes back on; retired hosts stay disabled
 vpn_server_remnawave_hosts_publish_state: enabled
-
-vpn_server_remnawave_hosts_prune: delete
-
-# A direct host takes its exit's profile. A chain host takes its exit's access
-# scope (global, location or exclusive), using the entry's transport.
-# The entry node still activates its own scope's profile for server routing,
-# so the squads shown a chain are also granted the entry's inbounds (squads
-# stage), and hosts are allow_only the squads granted their exit's scope.
-
-vpn_server_remnawave_hosts_port: 443
-vpn_server_remnawave_hosts_fingerprint: firefox
-
-# Human labels used to build host remarks, keyed by the domain label
-# (net-europe-1, chain-russia-1). A domain that is not listed is named
-# "<flag> <REGION CODE>-<n>" - the flag of the country its nodes are in, the
-# region code of vpn_deployments_region_codes and its position among the
-# domains of that region, counted from one in domain-index order
-# (net-asia-2 -> 🇰🇿 AS-1, net-asia-4 -> 🇰🇿 AS-2). So the panel is readable
-# without this being filled in at all.
-#
-# Remarks are how the role finds the hosts it owns again. Point a label at the
-# remark an existing host already has to make the role adopt that host instead
-# of creating a second one beside it (see vpn_server_remnawave_hosts_adopt_untagged
-# for a host without the primary tags). A domain that must keep its name
-# through the renumbering of its region belongs here too.
-vpn_server_remnawave_hosts_labels: {}
-#  net-europe-1: "🇩🇪 EU-1"
-#  chain-russia-1: "RU-1"
-
-# A chain host's remark is "<exit name><separator><entry name>"
-# (🇰🇿 AS-1 | by 🇷🇺 RU-1).
-vpn_server_remnawave_hosts_remark_chain_separator: ' | by '
-
-# The exits of an exclusive profile are numbered among themselves, per profile,
-# and named by this format, {name} being the generated "<flag> <CODE>-<n>" and
-# {profile} the exclusive profile: "🇨🇿 EU-1 · Xenus-team". A remark has to be
-# unique panel-wide, and an exclusive squad sees only its own exits.
-vpn_server_remnawave_hosts_remark_exclusive_format: '{name} · {profile}'
-
-# Appended to the generated name of a node whose own traffic leaves through an
-# egress interface (remna_node_hops.egress) in this family, while clients
-# reach it over IPv4: "🇳🇱 EU-6 (IPv6)". A name from
-# vpn_server_remnawave_hosts_labels is left as written.
-vpn_server_remnawave_hosts_remark_egress_suffix:
-  ipv6: ' (IPv6)'
-
-# The order the generated hosts are shown in. Each host goes to the first
-# group it matches, the ones matching none come last, and within a group the
-# hosts are sorted by remark without emoji ("🇩🇪 EU-1 | by 🇷🇺 RU-1" is sorted
-# as "EU-1 | by RU-1"), case-insensitively. A group takes:
-#   via:        direct, relation (a hop published from remna_node_hops) or
-#               chain (an automatic exit-by-entry pair); one or a list
-#   scopes_all: every end of the host has one of these access scope kinds
-#   scopes_any: at least one end has one of them
-# (scope kinds: global, location - a censorship geo such as RU -, exclusive).
-# natural: true compares numbers by value (EU-2 before EU-10); false sorts
-# them as text. enabled: false keeps the order the model builds them in.
-vpn_server_remnawave_hosts_order:
-  enabled: true
-  natural: true
-  groups:
-    - name: direct
-      via: direct
-    - name: hops (IPv4-to-IPv4, IPv4-to-IPv6)
-      via: relation
-    - name: global chains
-      via: [chain, relation]
-      scopes_all: [global]
-    - name: chains through or to a country
-      via: [chain, relation]
-      scopes_any: [location]
-
-# ---------------------------------------------------------------------------
-# Chains
-# ---------------------------------------------------------------------------
-
-# Every exit gets its own direct Remnawave Host. On top of that it is published
-# again through the chain domain of every node that may act as a chain entry,
-# so the same exit can be reached the long way round.
-vpn_server_remnawave_hosts_chain:
-  # Existing direction: entries in these countries can relay to usable exits.
-  # They must publish a domain selected by the specific domain-type filter.
-  entry_country_codes:
-    - RU
-
-  # Opposite direction: shared global-geo nodes also act as entries, but only
-  # for non-global exits (e.g. RU-1 | by EU-1 or RU-1 | by AS-1). This uses
-  # their chain-location domains; no country allowlist maintenance is needed.
-  # Exclusive global nodes are NOT added as entries, to protect their access.
-  # Set false to restore the country-selected entry pool alone.
-  entry_global_for_non_global: true
-
-  # Do not chain an exit through an entry in its own country: there is no
-  # "RU-1 by RU-2", only "AS-1 by RU-2".
-  skip_same_country: true
-
-  # Pairs never to generate, on top of the rule above. Each item names an exit
-  # by its direct domain, and the entry domains to skip for it; entries: '*'
-  # leaves that exit out of chaining altogether.
-  exclude: []
-  #  - exit: net-europe-15.123987465.xyz
-  #    entries: '*'
-  #  - exit: net-asia-1.123987465.xyz
-  #    entries:
-  #      - chain-russia-7.123987465.xyz
-
-# Which nodes a chain host is bound to. The client connects to the entry,
-# whose active inbound must be transport/REALITY-compatible with the host's
-# advertised profile. It can be: entry, exit, both, none.
-vpn_server_remnawave_hosts_chain_bind_nodes: entry
-
-# ---------------------------------------------------------------------------
-# VLESS route ids
-# ---------------------------------------------------------------------------
-
-# Route ids are computed, not stored: a chained exit's id is the base plus its
-# position in the ordered list of chained exits (by region, then protocol, then
-# domain). Adding or removing a chained exit therefore renumbers the ones after
-# it - the rules snippet is regenerated in the same run, so panel and rules stay
-# in step, but anything outside this repo that hardcodes an id will not.
-vpn_server_remnawave_hosts_vless_route_id_base: 400
-
-# Route id put on every direct host. Leave empty to publish direct hosts
-# without a route id at all.
-vpn_server_remnawave_hosts_vless_route_id_direct: 2
-
-# ---------------------------------------------------------------------------
-# Hops between nodes (remna_node_hops, group_vars/vpn_caddy/remna.yaml)
-# ---------------------------------------------------------------------------
 
 # A node several hidden nodes take traffic from balances between them
 # (leastPing): its profile gets the balancer and an Xray observatory probing
@@ -191,14 +28,3 @@ vpn_server_remnawave_hosts_hops_observatory:
     probeUrl: https://www.gstatic.com/generate_204
     probeInterval: 1m
     enableConcurrency: true
-
-# Tags of what the model adds for hops: outbounds handing a route other than 0
-# to the next node (<prefix>-<NNN>-<label>), and the balancers of nodes with
-# several hidden next hops (<prefix>-<route id>).
-vpn_server_remnawave_hosts_hops_outbound_tag_prefix: out-hop
-vpn_server_remnawave_hosts_hops_balancer_tag_prefix: bal-hop
-
-# The username of the user the chain outbounds authenticate as
-# (service_user_id is its VLESS UUID). When set, verify checks that its
-# internal squads hold an inbound of every node a chain outbound dials.
-vpn_server_remnawave_service_user_name: ''
