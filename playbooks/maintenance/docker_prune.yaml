@@ -1,6 +1,6 @@
 ---
 - name: Prune unused Docker objects
-  hosts: vpn_caddy
+  hosts: web:!web_private
 
   tasks:
     - name: Prune everything

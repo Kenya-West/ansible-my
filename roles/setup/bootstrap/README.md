@@ -41,7 +41,7 @@ Role variables
 | --- | --- | --- |
 | `setup_bootstrap_inventory_dir` | directory of the inventory the play runs with, else `inventory/` of the project | Where `group_vars/` and the inventory file live. |
 | `setup_bootstrap_inventory_file` | the inventory file the play runs with, else `production.ini` in the directory above | The INI file that gets the localhost entries. |
-| `setup_bootstrap_localhost_sections` | `general_vps_prepare`, `vpn_caddy`, `analytics_node`, `analytics_server`, `proxy_client`, `backup_restic_server`, `backup_restic_node` | Sections that get a localhost entry. |
+| `setup_bootstrap_localhost_sections` | `general_vps_prepare`, `vpn_node`, `analytics_node`, `analytics_server`, `proxy_client`, `backup_restic_server`, `backup_restic_node` | Sections that get a localhost entry. |
 | `setup_bootstrap_users_file` | `group_vars/general_vps_prepare/users.yaml` | The file whose first user is renamed. |
 | `setup_bootstrap_render` | `group_vars_initial/all/z_common_hosts_secrets` | Template trees rendered into the inventory directory. |
 | `setup_bootstrap_prompt_answers` | `{}` | Preset answers by prompt id, for unattended runs. |

@@ -1,6 +1,6 @@
 ---
 - name: Install web features - currently includes certcopy only
-  hosts: vpn_caddy:vpn_remna_server_caddy:analytics_node
+  hosts: web:!web_private
   become: false
   become_user: "{{ standard_user }}"
 

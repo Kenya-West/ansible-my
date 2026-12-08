@@ -17,6 +17,7 @@ setup_server_inventory_files: >-
 setup_server_groups_required:
   - general_vps_prepare
   - domain_management
+  - web
 setup_server_groups_optional:
   analytics_server: "analytics_server - Prometheus, Grafana, VictoriaMetrics/Logs, PushGateway, alerts"
   vpn_server_remnawave: "vpn_server_remnawave - Remnawave panel, subscription page and bots"

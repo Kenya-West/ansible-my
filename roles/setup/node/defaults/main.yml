@@ -38,11 +38,11 @@ setup_node_groups_required:
   - general_vps_prepare
   - domain_management
 setup_node_groups_optional:
-  vpn_caddy: "vpn_caddy - Remnawave node behind Caddy (VPN/proxy)"
+  vpn_node: "vpn_node - Remnawave node behind Caddy (VPN/proxy)"
   analytics_node: "analytics_node - exporters feeding the analytics server"
   backup_restic_node: "backup_restic_node - Autorestic backups of the host"
 setup_node_groups_optional_default:
-  - vpn_caddy
+  - vpn_node
   - analytics_node
   - backup_restic_node
 

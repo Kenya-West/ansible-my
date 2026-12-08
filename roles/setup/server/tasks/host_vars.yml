@@ -14,7 +14,9 @@
       {{ hostvars[setup_server_existing_host].ansible_host | default(setup_server_existing_host)
          if setup_server_existing_host | length > 0 else initial_configure_server_ip_address }}
     setup_server_groups_to_add: >-
-      {{ (initial_configure_server_groups | default([], true)) if setup_server_existing_host | length > 0
+      {{ (initial_configure_server_groups | default([], true))
+         + ([] if 'web' in hostvars[setup_server_existing_host].group_names else ['web'])
+         if setup_server_existing_host | length > 0
          else ((setup_server_groups_required + (initial_configure_server_groups | default([], true))) | unique) }}
     initial_configure_server_base_domain_name: >-
       {{ initial_configure_server_base_domain_name_custom
@@ -235,7 +237,7 @@
 
 # The service domains of the groups the existing host joins: generated
 # domains_keys (a remna node, domains_node) get them through
-# domains_keys_services, which the vpn_caddy generator merges; a literal
+# domains_keys_services, which the vpn_node generator merges; a literal
 # domains_keys gets them inserted.
 - name: Read the service domains the generated domains already have
   ansible.builtin.slurp:
@@ -250,7 +252,7 @@
   ansible.builtin.copy:
     dest: "{{ setup_server_host_vars_dir }}/{{ initial_configure_server_hostname }}/0_all/4_server_domains.yaml"
     mode: "0664"
-    content: "# Service domains of the server groups of this host, merged into the\n# domains_keys that group_vars/vpn_caddy/domain_generator.yaml builds.\n{{ {'domains_keys_services': ((__setup_server_services_file.content | default('e30=') | b64decode | from_yaml | default({}, true)).domains_keys_services | default({}, true)) | combine(__setup_server_domain_additions)} | to_nice_yaml }}"
+    content: "# Service domains of the server groups of this host, merged into the\n# domains_keys that group_vars/vpn_node/domain_generator.yaml builds.\n{{ {'domains_keys_services': ((__setup_server_services_file.content | default('e30=') | b64decode | from_yaml | default({}, true)).domains_keys_services | default({}, true)) | combine(__setup_server_domain_additions)} | to_nice_yaml }}"
   when:
     - setup_server_existing_host | length > 0
     - __setup_server_domain_data.domains_node is defined
@@ -270,7 +272,7 @@
     - __setup_server_domain_data.domains_node is not defined
 
 # A panel's catalog of node base domains lives in its 0_all/1_domains.yaml,
-# where the scan and the vpn_caddy generator of its nodes read it.
+# where the scan and the vpn_node generator of its nodes read it.
 - name: Add the panel's node domain catalog to the existing host
   ansible.builtin.blockinfile:
     path: "{{ setup_server_host_vars_dir }}/{{ initial_configure_server_hostname }}/0_all/1_domains.yaml"
@@ -279,7 +281,7 @@
     backup: true
     block: |
       # Base domains of the nodes whose host_relations resolve to this panel
-      # (group_vars/vpn_caddy/domain_generator.yaml builds their domains_keys from them).
+      # (group_vars/vpn_node/domain_generator.yaml builds their domains_keys from them).
       vpn_server_remnawave_node_base_domains:
         main: {{ setup_server_node_base_domains.main | to_json }}
         xray: {{ setup_server_node_base_domains.xray | to_json }}

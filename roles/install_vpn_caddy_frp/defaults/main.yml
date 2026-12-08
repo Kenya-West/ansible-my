@@ -20,7 +20,7 @@ frps_image: fatedier/frps
 frps_image_tag: v0.72.0
 
 # frp_server_port (bindPort) and frp_auth_token are inventory variables
-# (group_vars/vpn_caddy/frp.yaml, the vpn_common secrets): frpc reads them
+# (group_vars/vpn_node/frp.yaml, the vpn_common secrets): frpc reads them
 # through hostvars of its server.
 frp_vhost_http_port: 8080
 frp_auth_method: token
@@ -46,7 +46,7 @@ frp_range_ports_2_end: 22589
 # The clients: hosts of this group whose host_relations resolve, for this
 # relation group and component, to this server.
 frps_client_group: proxy_client
-frps_relation_group: vpn_caddy
+frps_relation_group: vpn_node
 frps_relation_component: frps
 
 # The cover of REALITY (install_vpn_caddy_caddy): where a server has wss

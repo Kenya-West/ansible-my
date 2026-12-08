@@ -43,5 +43,5 @@
          else {} }}
     setup_server_existing_is_remna_node: >-
       {{ setup_server_existing_host | length > 0
-         and 'vpn_caddy' in hostvars[setup_server_existing_host].group_names
+         and 'vpn_node' in hostvars[setup_server_existing_host].group_names
          and hostvars[setup_server_existing_host].domains_node is defined }}

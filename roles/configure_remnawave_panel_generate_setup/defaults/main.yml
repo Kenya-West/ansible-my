@@ -39,7 +39,7 @@ vpn_server_remnawave_tags:
 
 # --- what the nodes are read from -------------------------------------------
 # Which Ansible group the nodes are taken from.
-vpn_server_remnawave_hosts_node_group: vpn_caddy
+vpn_server_remnawave_hosts_node_group: vpn_node
 
 # The relation a node names its panel by, the one its remna playbook resolves:
 # host_relations.<group>.components.<component>, then host_relations.<group>,
@@ -106,7 +106,7 @@ vpn_server_remnawave_config_profiles_location:
   inbound_suffix: REVERSE_{code}
 # The exclusive profiles are the panel's own, in its host_vars, as
 # {name, inbound_suffix}; a node of this group names one of them in
-# remna_node_panel_exclusive_profile (host_vars/<node>/vpn_caddy/remna.yaml).
+# remna_node_panel_exclusive_profile (host_vars/<node>/vpn_node/remna.yaml).
 vpn_server_remnawave_config_profiles_exclusive: []
 vpn_server_remnawave_config_profiles_exclusive_group: vps_exclusive
 # Ordered named configuration fragments, each with config, optional profiles
@@ -212,7 +212,7 @@ vpn_server_remnawave_tiers_assign_all_users: ''
 # playbooks/anti_censorship/server/remnawave_generate_nodes.yaml: one per host
 # of vpn_server_remnawave_hosts_node_group whose host_relations resolve to the
 # panel (see hosts.yaml). How each node is named and reached is set on the node
-# side, in group_vars/vpn_caddy/remna.yaml (remna_node_panel_*).
+# side, in group_vars/vpn_node/remna.yaml (remna_node_panel_*).
 #
 # Generated nodes carry every tag of vpn_server_remnawave_tags (main.yaml), and
 # only nodes carrying all its primary_filter tags are the role's: those are the
@@ -236,7 +236,7 @@ vpn_server_remnawave_nodes_prune: disable
 # The config profile a node activates is the one of its scope and protocol
 # (config_profiles.yaml): Default-Profile, Reverse-RU, an exclusive one. A
 # node lists a subset of its inbounds, by their base tags, in
-# remna_node_panel_inbounds (group_vars/vpn_caddy/remna.yaml).
+# remna_node_panel_inbounds (group_vars/vpn_node/remna.yaml).
 
 # --- hosts ------------------------------------------------------------------
 # ---------------------------------------------------------------------------
@@ -449,7 +449,7 @@ vpn_server_remnawave_snippets_vless_route_id_range: [400, 999]
 vpn_server_remnawave_snippets_sync: on_change
 
 # ---------------------------------------------------------------------------
-# Hops between nodes (remna_node_hops, group_vars/vpn_caddy/remna.yaml)
+# Hops between nodes (remna_node_hops, group_vars/vpn_node/remna.yaml)
 # ---------------------------------------------------------------------------
 # Built in inventory/group_vars/vpn_server_remnawave/routing_local.yaml and
 # hosts.yaml; see the README's Hops section.

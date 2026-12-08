@@ -48,7 +48,7 @@ install_vpn_caddy_caddy_docker_exporter_users: >-
          'hash_scheme': 'bcrypt'}] }}
 
 # Whether to let Docker networks reach Caddy's published ports through the
-# host's public address (tasks/ufw_hairpin.yml); private_caddy turns it off.
+# host's public address (tasks/ufw_hairpin.yml); web_private turns it off.
 install_vpn_caddy_caddy_ufw_hairpin: true
 
 # Comment on the UFW rules that let Docker networks reach Caddy's published

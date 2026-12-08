@@ -76,7 +76,7 @@ Output (host facts):
   `resolve_host_relations_hosts`, in the same order, with `priority` filled in
   and every other key of the entry kept. A relation may carry settings of its
   solution next to `host`, e.g. `protocol` of frp
-  (`host_relations.vpn_caddy.components.frps.hosts`).
+  (`host_relations.vpn_node.components.frps.hosts`).
 
 Usage
 -----

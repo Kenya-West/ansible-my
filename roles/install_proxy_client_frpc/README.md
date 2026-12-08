@@ -11,7 +11,7 @@ Which servers
 -------------
 
 The host's `host_relations` (`0_all/1_domains.yaml`), resolved for
-`vpn_caddy`/`frps` by `kwtoolset/resolve_host_relations` (the playbook runs it
+`vpn_node`/`frps` by `kwtoolset/resolve_host_relations` (the playbook runs it
 first). Usually nothing to add: `host_relations.default` is the server.
 
 ```yaml
@@ -19,7 +19,7 @@ host_relations:
   default:
     hosts:
       - host: play2go-nl-3          # frpc tunnels to play2go-nl-3
-  vpn_caddy:                        # optional, only to differ from default for frp
+  vpn_node:                        # optional, only to differ from default for frp
     components:
       frps:
         hosts:
@@ -28,7 +28,7 @@ host_relations:
 ```
 
 Every resolved host gets a tunnel (several hosts mean redundant tunnels, not
-failover), and must be in `vpn_caddy`. `protocol` is the only frp key of a
+failover), and must be in `vpn_node`. `protocol` is the only frp key of a
 relation entry:
 
 - `wss` (default): `wss://<server domains_keys.main>:443/~!frp`, through the

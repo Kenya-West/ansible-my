@@ -1,12 +1,12 @@
 install_vpn_caddy_frp
 =====================
 
-Deploys frps (`fatedier/frps`, container `frps`) on a `vpn_caddy` host and
+Deploys frps (`fatedier/frps`, container `frps`) on a `vpn_node` host and
 serves the frp clients that relate to it. Nothing is published to the
 internet unless a client asks for it: the host keeps 22, 80 and 443.
 
 Clients are not declared here. They are the hosts of `proxy_client` whose
-`host_relations` resolve `vpn_caddy`/`frps` to this host, the same relation
+`host_relations` resolve `vpn_node`/`frps` to this host, the same relation
 their frpc ([install_proxy_client_frpc](../install_proxy_client_frpc/README.md))
 resolves. Each client's `proxy_client_frpc_proxies` decides what this frps
 publishes and what Caddy routes to it.
@@ -73,7 +73,7 @@ Role Variables
 
 Inventory (read by frpc through `hostvars`):
 
-- `frp_server_port` (group_vars/vpn_caddy/frp.yaml): bindPort, 7000.
+- `frp_server_port` (group_vars/vpn_node/frp.yaml): bindPort, 7000.
 - `frp_auth_token`, `frp_dashboard_password` (vpn_common secrets).
 - `frps_web_telemetry_path`, `frps_exporter_server_users` (metrics).
 - `domains_keys.frps` (optional): the domain of the dashboard.

@@ -1,6 +1,6 @@
 ---
 # Adds add_domains_to_list_caddy_new_domain to domains_node.remna_node_extra of
-# the host's 0_all/1_domains.yaml. group_vars/vpn_caddy/domain_generator.yaml
+# the host's 0_all/1_domains.yaml. group_vars/vpn_node/domain_generator.yaml
 # appends those entries to the generated domains_keys.remna_node.
 
 - name: "{{ __host_name }}: check domains file exists"

@@ -1,6 +1,6 @@
 ---
 - name: Install Remnawave node
-  hosts: vpn_caddy
+  hosts: vpn_node
   become: false
   become_user: "{{ standard_user }}"
   strategy: ansible.builtin.host_pinned

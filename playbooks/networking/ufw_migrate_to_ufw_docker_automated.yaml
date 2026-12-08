@@ -4,7 +4,7 @@
 # delete the route rules ufw-docker-automated has created.
 # Supports --check: only reads state, then reports what would be backed up, deleted and added.
 - name: Migrate UFW to simple rules
-  hosts: vpn_caddy
+  hosts: web:!web_private
   become: false
 
   vars:

@@ -2,7 +2,7 @@ install_vpn_caddy_caddy
 =======================
 
 Deploys Caddy (`homeall/caddy-reverse-proxy-cloudflare`, container `caddy`) as
-the web server of a host of the `caddy` group: it builds its sites from the
+the web server of a host of the `web` group: it builds its sites from the
 `caddy*` labels of the containers on the `caddy` Docker network, obtains their
 certificates and serves the fake site of a Remnawave node
 (`static/sni-templates/current`). `playbooks/reverse_proxy/caddy.yaml` runs it.

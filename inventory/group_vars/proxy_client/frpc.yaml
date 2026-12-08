@@ -2,14 +2,14 @@
 # README). Put a host in [proxy_client] and give it its proxies in host_vars.
 #
 # The frps server is not declared here: it is what the host's host_relations
-# (0_all/1_domains.yaml) resolve vpn_caddy/frps to, host_relations.default
+# (0_all/1_domains.yaml) resolve vpn_node/frps to, host_relations.default
 # unless overridden:
 #
 #   host_relations:
 #     default:
 #       hosts:
 #         - host: play2go-nl-3          # frpc tunnels to play2go-nl-3, over wss (443)
-#     vpn_caddy:                        # optional, only to differ from default for frp
+#     vpn_node:                        # optional, only to differ from default for frp
 #       components:
 #         frps:
 #           hosts:

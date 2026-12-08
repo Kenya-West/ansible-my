@@ -1,5 +1,5 @@
 - name: Update ufw-docker-automated and restart its systemd service
-  hosts: vpn_caddy
+  hosts: web:!web_private
   # Replaces the ufw-docker-automated binary and restarts its unit, same paths as roles/install_ufw_docker
   become: true
 

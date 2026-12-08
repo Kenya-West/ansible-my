@@ -25,26 +25,26 @@ What the public wizard does
      index defaults to the next free one for that country and must not
      produce a hostname that exists;
    - the IPv4 address, checked against the ones already in use;
-   - the optional groups (`vpn_caddy`, `analytics_node`,
+   - the optional groups (`vpn_node`, `analytics_node`,
      `backup_restic_node` by default); `general_vps_prepare` is always
      joined, `domain_management` unless DNS is kept by hand (see
      [A domain outside Cloudflare](#a-domain-outside-cloudflare));
    - the host the new one relates to by default (`host_relations.default`
      of `1_domains.yaml`): chosen from the `analytics_server` and
      `vpn_server_remnawave` hosts (deduplicated), or typed. This is asked
-     before domain selection; a `vpn_caddy` host selects one or more main
+     before domain selection; a `vpn_node` host selects one or more main
      and XRay base domains from that panel's catalog;
-   - for a host outside `vpn_caddy`, the base domain of its own domain
+   - for a host outside `vpn_node`, the base domain of its own domain
      (`initial_configure_host_base_domain_name`, `accessto.page`): chosen
      from the base domains already in use, or typed when there is none or
-     another one is wanted. A `vpn_caddy` host takes its base domains from
+     another one is wanted. A `vpn_node` host takes its base domains from
      the panel it relates to, see below;
-   - for a `vpn_caddy` host, the exit and entry (chain) location indexes
+   - for a `vpn_node` host, the exit and entry (chain) location indexes
      (the `4` of `chain-russia-4.123987465.xyz`; the default is the next
      free index of the region, and an existing one joins that round-robin
      domain) and the primary protocol of the node;
    - whether its DNS records are managed through Cloudflare
-     (`dns_managed`) and, for a `vpn_caddy` host, whether its certificates
+     (`dns_managed`) and, for a `vpn_node` host, whether its certificates
      use the Cloudflare DNS-01 challenge (`remna_use_dns01_cloudflare`,
      defaulting to the previous answer).
 3. Renders `templates/host/0_all/` of `setup/common` and of this role and, for every group joined that has a
@@ -71,8 +71,8 @@ origin is not the same as a private HTTP origin and is not covered here.
   billing metadata. It sets `domains_keys.main` to `<hostname>.<suffix>` but
   creates neither DNS nor mDNS records. The default suffix, `local`, is for
   mDNS on a LAN; for a VPS use an appropriate internal suffix if you need DNS.
-- The wizard adds `general_vps_prepare` and `private_caddy`, a child of
-  `caddy`, and leaves out `domain_management` and `vpn_caddy`. Optional groups
+- The wizard adds `general_vps_prepare` and `web_private`, a child of
+  `web`, and leaves out `domain_management` and `vpn_node`. Optional groups
   default to none. Select `keep_running_on_lid_close` only on laptops that
   should keep running with the lid closed. Backups and exporters are separate
   opt-ins.
@@ -119,7 +119,7 @@ or stable DNS for a LAN address that must survive a reboot.
 After bootstrap, run `playbooks/profile/node_private.yaml`, again with
 `--limit <hostname>`. Caddy serves plain HTTP without a hostname requirement.
 By default Docker publishes port 80 on all interfaces. The standalone UFW
-and UFW Docker plays target `vpn_caddy`, not private hosts. Restrict the
+and UFW Docker plays target `web:!web_private`, not private hosts. Restrict the
 published port to the intended network or proxy using a Docker-aware
 firewall or provider network policy; do not assume UFW alone filters it.
 For a proxied VPS, provision the proxy's route to the origin and public DNS
@@ -161,8 +161,8 @@ hosted elsewhere still works, with two "no" answers:
   `net-…`/`chain-…` name of a Cloudflare zone survives next to the managed
   ones.
 - `remna_use_dns01_cloudflare: false` writes
-  `remna_node_use_dns01_cloudflare: false` to `vpn_caddy/remna.yaml`
-  (`group_vars/vpn_caddy` sets `true`). Caddy then gets the node's
+  `remna_node_use_dns01_cloudflare: false` to `vpn_node/remna.yaml`
+  (`group_vars/vpn_node` sets `true`). Caddy then gets the node's
   certificates through HTTP-01 / TLS-ALPN-01: ports 80 and 443 of its names
   must reach the host, and the cover passes both challenges on to Caddy.
 
@@ -175,12 +175,12 @@ Unattended, for such a node:
 
     -e '{"setup_node_prompt_answers": {..., "dns_managed": false, "remna_use_dns01_cloudflare": false}}'
 
-Domains of a `vpn_caddy` host
+Domains of a `vpn_node` host
 -----------------------------
 
 Its `1_domains.yaml` holds `domains_node` (the location indexes and optional
 base-domain subsets) and `host_relations`. The panel catalog accepts ordered
-lists and legacy strings. `inventory/group_vars/vpn_caddy/domain_generator.yaml`
+lists and legacy strings. `inventory/group_vars/vpn_node/domain_generator.yaml`
 builds `domains_keys` from them: the primary string `main`, `main_extra` aliases,
 and every `remna_node` entry of
 `domains_node_remna_node_spec`, on the base domains of the panel its
@@ -245,7 +245,7 @@ Unattended, e.g. for a host in Germany:
     ansible-playbook -i inventory/production.ini playbooks/ansible/node/add_host_initial.yaml \
       -e prompting_engine_interactive=false \
       -e '{"setup_node_prompt_answers": {"provider": "hetzner", "country_code": "de", "index": 14,
-           "ip_address": "203.0.113.10", "groups": ["vpn_caddy", "analytics_node", "backup_restic_node"],
+           "ip_address": "203.0.113.10", "groups": ["vpn_node", "analytics_node", "backup_restic_node"],
            "net_location_index": 15, "chain_location_index": 15,
            "default_relation_host_choice": "play2go-nl-3"}}'
 
@@ -260,7 +260,7 @@ Role variables
 | `setup_node_inventory_dir` | directory of the inventory the play runs with, else `inventory/` of the project | Where `host_vars/` lives. |
 | `setup_node_inventory_files` | the `.ini` files of `ansible_inventory_sources` | Inventory files that get the host. |
 | `setup_node_groups_required` | `general_vps_prepare`, `domain_management` | Groups every host joins. |
-| `setup_node_groups_optional` | `vpn_caddy`, `analytics_node`, `backup_restic_node` | Groups offered at the prompt (value: label). |
+| `setup_node_groups_optional` | `vpn_node`, `analytics_node`, `backup_restic_node` | Groups offered at the prompt (value: label). |
 | `setup_node_groups_optional_default` | all three | The ones chosen when Enter is pressed. |
 | `setup_node_templates_always` | `0_all` | Template directories rendered for every host. |
 | `setup_node_remna_protocol_types` | `vless_reality_tcp`, `vless_reality_xhttp` | Protocols offered at the prompt. |
@@ -277,7 +277,7 @@ Templates
 ---------
 
 - `host/0_all/0_country.yaml.j2`: `country_code`, for a private host only.
-- `host/0_all/1_domains.yaml.j2`: for a `vpn_caddy` host, `domains_node`
+- `host/0_all/1_domains.yaml.j2`: for a `vpn_node` host, `domains_node`
   with location indexes, and `base_domains` when the selection is not the
   panel's first entry; for any other,
   `domains_keys.main`, optional `main_extra` aliases, and an empty
@@ -285,8 +285,8 @@ Templates
 - `host/0_all/2_domains.yaml` of `setup/common`: how to add or override DNS
   records and define `host_relations` (resolved by
   `kwtoolset/resolve_host_relations`), as comments.
-- `host/vpn_caddy/remna.yaml.j2`: `remna_node_primary_protocol_type`.
-- `host/vpn_caddy/caddy.yaml`: `caddy_occupy_HTTPS`, commented out.
+- `host/vpn_node/remna.yaml.j2`: `remna_node_primary_protocol_type`.
+- `host/vpn_node/caddy.yaml`: `caddy_occupy_HTTPS`, commented out.
 - `host/backup_restic_node/backup_restic_node.yaml.j2`: the postgres
   location and one restic key per remote.
 

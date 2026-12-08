@@ -39,7 +39,7 @@ remna_node_panel_exclusive_profile: ''
 # Hops between nodes and the egress interface: remna_node_hops
 # ---------------------------------------------------------------------------
 
-# Set per node in host_vars/<node>/vpn_caddy/remna.yaml; nothing here turns
+# Set per node in host_vars/<node>/vpn_node/remna.yaml; nothing here turns
 # anything on. The panel (roles/configure_remnawave_panel_generate_setup)
 # reads `from`, `hidden` and `publish_direct`; the node's own remna role reads
 # `egress`.

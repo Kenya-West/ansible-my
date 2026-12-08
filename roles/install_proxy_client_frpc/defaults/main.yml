@@ -10,7 +10,7 @@ frpc_image_tag: v0.72.0
 # The servers: host_relations of this host resolved for this relation group
 # and component (the pair install_vpn_caddy_frp resolves too), by the
 # kwtoolset/resolve_host_relations role the playbook runs first.
-frpc_relation_group: vpn_caddy
+frpc_relation_group: vpn_node
 frpc_relation_component: frps
 
 # The proxies (inventory: group_vars/proxy_client/frpc.yaml and host_vars),

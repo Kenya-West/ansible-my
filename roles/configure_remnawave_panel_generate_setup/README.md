@@ -109,7 +109,7 @@ For identical labels under different bases, `vpn_server_remnawave_hosts_labels`
 can use full FQDN keys, falling back to legacy label keys. Multiple
 regional/protocol `all` outbounds use `...-all`, `...-all-2`, etc., and all
 remain in the geo's balancer. See
-[node domain catalogs and rollout](../setup/node/README.md#domains-of-a-vpn_caddy-host).
+[node domain catalogs and rollout](../setup/node/README.md#domains-of-a-vpn_node-host).
 
 **Config profiles** are rendered from the base profiles of
 `vpn_server_remnawave_config_profiles_base`
@@ -500,8 +500,8 @@ Hops between nodes
 
 A node can take traffic from other nodes instead of, or besides, from
 clients: `remna_node_hops` in its host_vars
-(`host_vars/<node>/vpn_caddy/remna.yaml`), defaults in
-`group_vars/vpn_caddy/remna.yaml` (`remna_node_hops_defaults`).
+(`host_vars/<node>/vpn_node/remna.yaml`), defaults in
+`group_vars/vpn_node/remna.yaml` (`remna_node_hops_defaults`).
 
 ```yaml
 remna_node_hops:
@@ -863,7 +863,7 @@ hops default in `defaults/main.yml` and are overridden in
 
 Node side, in a node's host_vars: `remna_node_hops` (`from`, `hidden`,
 `publish_direct`, `egress`), defaults `remna_node_hops_defaults` in
-`group_vars/vpn_caddy/remna.yaml`.
+`group_vars/vpn_node/remna.yaml`.
 
 ### Nodes
 
@@ -878,7 +878,7 @@ Panel side: defaults in `defaults/main.yml`, overrides in
 | `vpn_server_remnawave_nodes_clean_state` | `absent` | `absent` deletes the primary-tagged nodes, `disabled` switches them off |
 | `vpn_server_remnawave_nodes_clean_confirm` | `false` | Skip the confirmation prompt |
 
-Node side, in `group_vars/vpn_caddy/remna.yaml` or a node's host_vars:
+Node side, in `group_vars/vpn_node/remna.yaml` or a node's host_vars:
 
 | Variable | Default | Meaning |
 | --- | --- | --- |
@@ -896,7 +896,7 @@ Defaults in `defaults/main.yml`; overrides in
 
 | Variable | Default | Meaning |
 | --- | --- | --- |
-| `vpn_server_remnawave_hosts_node_group` | `vpn_caddy` | Group the nodes are read from |
+| `vpn_server_remnawave_hosts_node_group` | `vpn_node` | Group the nodes are read from |
 | `vpn_server_remnawave_hosts_node_relation_group` | `vpn_server_remnawave` | Relation group a node names its panel by |
 | `vpn_server_remnawave_hosts_node_relation_component` | `remna` | Relation component a node names its panel by |
 | `vpn_server_remnawave_hosts_node_manage_key` | `remna_node` | Key of `domains_keys` holding the node's domains |

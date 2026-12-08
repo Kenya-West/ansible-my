@@ -13,7 +13,7 @@
         setup_node_private: true
         setup_node_groups_required:
           - general_vps_prepare
-          - private_caddy
+          - web_private
         setup_node_groups_optional:
           keep_running_on_lid_close: "keep_running_on_lid_close - keep a laptop running when its lid closes"
           backup_restic_node: "backup_restic_node - Autorestic backups of the host"

@@ -33,7 +33,7 @@ vpn_server_remnawave_snippets_rules_default:
 # ---------------------------------------------------------------------------
 
 # The nodes of vpn_server_remnawave_hosts_node_group (hosts.yaml) whose panel -
-# domains_node_panel, group_vars/vpn_caddy/domain_generator.yaml - is this host.
+# domains_node_panel, group_vars/vpn_node/domain_generator.yaml - is this host.
 vpn_server_remnawave_snippets_nodes: >-
   {%- set out = [] -%}
   {%- for node in groups[vpn_server_remnawave_hosts_node_group] | default([]) -%}

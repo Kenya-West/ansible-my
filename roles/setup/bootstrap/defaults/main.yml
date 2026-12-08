@@ -12,7 +12,7 @@ setup_bootstrap_inventory_file: "{{ inventory_file | default(setup_bootstrap_inv
 # controller itself can be a target of the playbooks.
 setup_bootstrap_localhost_sections:
   - general_vps_prepare
-  - vpn_caddy
+  - vpn_node
   - analytics_node
   - analytics_server
   - proxy_client

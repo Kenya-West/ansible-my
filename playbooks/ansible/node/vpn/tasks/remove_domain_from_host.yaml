@@ -1,7 +1,7 @@
 ---
 # Removes remove_domains_from_list_caddy_new_domain from domains_node.remna_node_extra
 # of the host's 0_all/1_domains.yaml. A domain generated from domains_node
-# (group_vars/vpn_caddy/domain_generator.yaml) is not removed here: drop its
+# (group_vars/vpn_node/domain_generator.yaml) is not removed here: drop its
 # key from domains_node.remna_node_types instead, or deselect its base domain
 # in domains_node.base_domains (removes every generated type on that base).
 

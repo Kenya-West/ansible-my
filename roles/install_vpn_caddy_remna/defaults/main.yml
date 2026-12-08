@@ -83,7 +83,7 @@ install_vpn_caddy_remna_panel_ips: >-
   {{ install_vpn_caddy_remna_panels | map('extract', hostvars, 'ansible_host') | map('default', '', true) | unique | list }}
 remna_node_ssl_cert_from_panel: "{{ hostvars[install_vpn_caddy_remna_panel].vpn_server_remnawave_node_secret_key }}"
 
-# --- egress interface (remna_node_hops.egress, group_vars/vpn_caddy/remna.yaml)
+# --- egress interface (remna_node_hops.egress, group_vars/vpn_node/remna.yaml)
 # The container's own traffic leaves through this interface's address instead
 # of the host's default route; clients still reach the node at ansible_host.
 remna_node_egress: >-
@@ -111,7 +111,7 @@ remna_node_egress_hop_domains: >-
   {%-   endif -%}
   {%- endfor -%}
   {{ out | unique | sort }}
-remna_node_egress_node_group: vpn_caddy
+remna_node_egress_node_group: vpn_node
 remna_node_egress_enabled: "{{ remna_node_egress_interface | length > 0 }}"
 remna_node_egress_container: remna
 remna_node_egress_tool: /usr/local/sbin/remna-egress

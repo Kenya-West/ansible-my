@@ -83,7 +83,7 @@ read from the inventory that step 2 wrote.
 Run it
 ------
 
-Some templates read group variables of `vpn_caddy` and the other groups, so
+Some templates read group variables of `vpn_node` and the other groups, so
 localhost has to be in those sections of the inventory: step 1 puts it
 there.
 
@@ -95,7 +95,7 @@ Unattended:
 
     ansible-playbook -i inventory/production.ini playbooks/ansible/initial_configure_group.yaml \
       -e prompting_engine_interactive=false \
-      -e '{"setup_secrets_prompt_answers": {"group": "vpn_caddy", "keep_existing": true}}'
+      -e '{"setup_secrets_prompt_answers": {"group": "vpn_node", "keep_existing": true}}'
 
 Role variables
 --------------

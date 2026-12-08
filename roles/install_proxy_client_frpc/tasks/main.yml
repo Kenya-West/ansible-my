@@ -15,10 +15,10 @@
   ansible.builtin.assert:
     that:
       - frpc_servers | length > 0
-      - frpc_servers | map(attribute='host') | difference(groups['vpn_caddy'] | default([])) | length == 0
+      - frpc_servers | map(attribute='host') | difference(groups['vpn_node'] | default([])) | length == 0
     fail_msg: >-
       host_relations of {{ inventory_hostname }} must resolve
-      {{ frpc_relation_group }}/{{ frpc_relation_component }} to hosts of vpn_caddy, the hosts that
+      {{ frpc_relation_group }}/{{ frpc_relation_component }} to hosts of vpn_node, the hosts that
       run frps; it resolves to {{ frpc_servers | map(attribute='host') | join(', ') | default('nothing', true) }}.
       Set host_relations.{{ frpc_relation_group }}.components.{{ frpc_relation_component }}.hosts
       (or the default relation) in its host_vars.

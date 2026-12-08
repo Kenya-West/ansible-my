@@ -25,7 +25,7 @@
 
       vpn_server_remnawave:
 
-      vpn_caddy:
+      vpn_node:
         components:
           frps:
             hosts:
@@ -58,7 +58,7 @@
         host: somehosting-zz-1
         hosts: [somehosting-zz-1, somehosting-zz-2]
       - name: extra keys of an entry are kept, duplicates dropped
-        group: vpn_caddy
+        group: vpn_node
         component: frps
         host: somehosting-zz-4
         hosts: [somehosting-zz-4, somehosting-zz-2]

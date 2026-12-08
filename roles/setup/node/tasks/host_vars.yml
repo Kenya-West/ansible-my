@@ -26,7 +26,7 @@
     setup_node_groups: >-
       {{ (setup_node_groups_required + setup_node_groups_chosen) | unique
          | reject('in', __setup_node_groups_left_out) | list }}
-    setup_node_remna_node_enabled: "{{ 'vpn_caddy' in setup_node_groups_chosen }}"
+    setup_node_remna_node_enabled: "{{ 'vpn_node' in setup_node_groups_chosen }}"
   vars:
     __setup_node_groups_left_out: >-
       {{ [] if initial_configure_host_dns_managed | default(true) | bool else ['domain_management'] }}
@@ -39,14 +39,14 @@
       - >-
         not setup_node_remna_node_enabled
         or initial_configure_host_default_relation_host in setup_node_scan_panel_base_domains
-      - not setup_node_private | bool or 'vpn_caddy' not in setup_node_groups
+      - not setup_node_private | bool or 'vpn_node' not in setup_node_groups
       - not setup_node_private | bool or 'domain_management' not in setup_node_groups
       - not setup_node_private | bool or initial_configure_host_default_relation_host in groups.get('analytics_server', [])
     fail_msg: >-
-      A host outside vpn_caddy needs a base domain. A vpn_caddy host needs the
+      A host outside vpn_node needs a base domain. A vpn_node host needs the
       panel it relates to, holding vpn_server_remnawave_node_base_domains: its
       domains are built on those base domains. A private host cannot join
-      vpn_caddy or domain_management and needs a default relation host in
+      vpn_node or domain_management and needs a default relation host in
       analytics_server for Caddy's scrape credentials.
     quiet: true
 

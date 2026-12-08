@@ -1,6 +1,6 @@
 ---
 - name: Install XRay Torrent Blocker to Remnanode
-  hosts: vpn_caddy
+  hosts: vpn_node
   become: true
   become_user: root
 

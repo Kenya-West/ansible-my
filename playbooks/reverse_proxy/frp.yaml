@@ -1,8 +1,8 @@
 ---
-# frps on every vpn_caddy host. Its clients (proxy_client hosts whose
-# host_relations resolve vpn_caddy/frps to it) are found by the role.
+# frps on every vpn_node host. Its clients (proxy_client hosts whose
+# host_relations resolve vpn_node/frps to it) are found by the role.
 - name: Install FRP server (Dockerized)
-  hosts: vpn_caddy
+  hosts: vpn_node
   become: false
   become_user: "{{ standard_user }}"
 

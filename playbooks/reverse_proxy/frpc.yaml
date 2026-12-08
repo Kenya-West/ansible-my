@@ -1,6 +1,6 @@
 ---
 # frpc on proxy_client hosts: one per frps server their host_relations
-# resolve vpn_caddy/frps to (host_relations.default unless overridden).
+# resolve vpn_node/frps to (host_relations.default unless overridden).
 - name: Install FRP client (Dockerized)
   hosts: proxy_client
   become: false
@@ -9,6 +9,6 @@
   roles:
     - name: kwtoolset/resolve_host_relations
       vars:
-        resolve_host_relations_group: vpn_caddy
+        resolve_host_relations_group: vpn_node
         resolve_host_relations_component: frps
     - install_proxy_client_frpc

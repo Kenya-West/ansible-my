@@ -63,7 +63,7 @@ See [the data model, examples and usage](https://github.com/Kenya-West/ansible-m
 
 - **VPS** = server = (control) node;
 - **Central server**: a server where `analytics_server` group is deployed;
-- **(Control) Node server**: a server where no `*_server` group is deployed, and where `vpn_caddy`, `analytics_node`, and `backup_restic_node` groups are deployed;
+- **(Control) Node server**: a server where no `*_server` group is deployed, and where `vpn_node`, `analytics_node`, and `backup_restic_node` groups are deployed;
 - **VPN** ≈ proxy. Sorry for this, but most of the time clients for proxies are called VPN clients and do work using TUN, mostly. So we refer to VPNs as a proxies in this project.
 
 ## 💭 Built with key concepts in mind
@@ -292,16 +292,19 @@ Playbooks:
 
 `inventory/group_vars`:
 - `all/`: Variables applied to all hosts
-- `all_example/`: Example global variables template
 - `analytics_node/`: Variables for the analytics_node group
 - `analytics_server/`: Variables for the analytics_server group
 - `backup_restic_node/`: Variables for the backup_restic_node group
 - `backup_restic_server/`: Variables for the backup_restic_server group
+- `domain_management/`: Variables for the domain_management group
 - `general_vps_prepare/`: Variables for the general_vps_prepare group
+- `git_sync/`: Variables for the git_sync group
+- `matrix_server/`: Variables for the matrix_server group
 - `proxy_client/`: Variables for the proxy_client group
-- `servers_with_domains/`: Variables for the servers_with_domains group
-- `vpn_caddy/`: Variables for the vpn_caddy group
-- `vpn_remna_server_caddy/`: Variables for the vpn_remna_server_caddy group
+- `vpn_node/`: Variables for the vpn_node group (Remnawave nodes and their companions)
+- `vpn_server_remnawave/`: Variables for the vpn_server_remnawave group (the Remnawave panel)
+- `web/`: Variables for the web group (every host running Caddy)
+- `web_private/`: Variables for the web_private group (plain-HTTP private origins)
 
 The `inventory/group_vars/all/z_common_hosts_secrets/` contains shared variables with for all roles that are considered secrets but should be shared to every host. The secrets of a server are not there: they live in that server's `host_vars/`, and the nodes read them through `host_relations`.
 
@@ -320,7 +323,6 @@ Contains static files and templates that are used by the playbooks. This include
    - `backup_restic_server`: directory name `backup-restic-server`;
    - `general_vps_prepare`: directory name `general-machine-prepare`;
    - `vpn_caddy`: directory name `vpn-caddy` and `web-features-caddy`;
-   - `vpn_remna_server_caddy`: directory name `vpn_remna_server_caddy`;
    - `proxy_client`: directory name `proxy-client`.
 
 You can create your own directories here and use them in your playbooks/roles in this path: `assets/hosts-list/<your-hostname>/`, e.g. `assets/hosts-list/hostname-1/`. All playbooks will pick files up automatically and template them like a `common` ones.

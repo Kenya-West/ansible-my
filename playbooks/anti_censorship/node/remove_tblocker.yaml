@@ -1,6 +1,6 @@
 ---
 - name: Remove TBlocker from VPN node
-  hosts: vpn_caddy
+  hosts: vpn_node
   become: true
 
   roles:

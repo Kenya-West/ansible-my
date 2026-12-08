@@ -183,7 +183,7 @@ prompts:
   - id: default_relation_host_choice
     prompt: "Host {{ setup_node_hostname }} relates to by default"
     help: >-
-      Upstream in host_relations.default. For vpn_caddy, choose the panel
+      Upstream in host_relations.default. For vpn_node, choose the panel
       whose domain catalog this node will use; domains do not select a panel.
       Caddy needs an analytics server here (the scrape credentials of its
       metrics endpoint).
@@ -192,15 +192,15 @@ prompts:
     default: "{{ setup_node_scan_relation_hosts | first }}"
     when: setup_node_scan_relation_hosts | length > 0
     validate:
-      - that: "'vpn_caddy' not in answers.groups | default([]) or answer == setup_node_other_choice or answer in setup_node_scan_panel_base_domains"
-        msg: A vpn_caddy node needs a panel with a domain catalog.
+      - that: "'vpn_node' not in answers.groups | default([]) or answer == setup_node_other_choice or answer in setup_node_scan_panel_base_domains"
+        msg: A vpn_node node needs a panel with a domain catalog.
 
   - id: default_relation_host_custom
     prompt: "Host {{ setup_node_hostname }} relates to by default"
     when: answers.default_relation_host_choice | default(setup_node_other_choice, true) == setup_node_other_choice
     validate:
       - pattern: '^[a-z0-9][a-z0-9._-]*$'
-      - that: "'vpn_caddy' not in answers.groups | default([]) or answer in setup_node_scan_panel_base_domains"
+      - that: "'vpn_node' not in answers.groups | default([]) or answer in setup_node_scan_panel_base_domains"
         msg: Add the panel's 0_all/1_domains.yaml domain catalog first.
 
   - id: node_main_base_domains
@@ -209,7 +209,7 @@ prompts:
     type: multichoice
     choices: "{{ setup_node_panel_base_domains.main }}"
     default: "{{ setup_node_panel_base_domains.main[:1] }}"
-    when: "'vpn_caddy' in answers.groups | default([], true)"
+    when: "'vpn_node' in answers.groups | default([], true)"
 
   - id: node_xray_base_domains
     prompt: Base domains for this node's XRay exit and chain names
@@ -217,9 +217,9 @@ prompts:
     type: multichoice
     choices: "{{ setup_node_panel_base_domains.xray }}"
     default: "{{ setup_node_panel_base_domains.xray[:1] }}"
-    when: "'vpn_caddy' in answers.groups | default([], true)"
+    when: "'vpn_node' in answers.groups | default([], true)"
 
-  # Hosts outside vpn_caddy name their own primary hostname and optional aliases.
+  # Hosts outside vpn_node name their own primary hostname and optional aliases.
   - id: base_domain_name_choice
     prompt: "Base domain of the host's own domain: {{ setup_node_hostname }}.<base domain>"
     help: The base domains the hosts of this inventory already use.
@@ -228,14 +228,14 @@ prompts:
     default: "{{ setup_node_scan_base_domain_default }}"
     when:
       - not setup_node_private | bool
-      - "'vpn_caddy' not in answers.groups | default([], true)"
+      - "'vpn_node' not in answers.groups | default([], true)"
       - setup_node_scan_base_domains | length > 0
 
   - id: base_domain_name_custom
     prompt: "Base domain of the host's own domain: {{ setup_node_hostname }}.<base domain>"
     when:
       - not setup_node_private | bool
-      - "'vpn_caddy' not in answers.groups | default([], true)"
+      - "'vpn_node' not in answers.groups | default([], true)"
       - answers.base_domain_name_choice | default(setup_node_other_choice, true) == setup_node_other_choice
     validate:
       - pattern: '^([a-z0-9-]+\.)+[a-z]{2,}$'
@@ -248,7 +248,7 @@ prompts:
     default: []
     when:
       - not setup_node_private | bool
-      - "'vpn_caddy' not in answers.groups | default([], true)"
+      - "'vpn_node' not in answers.groups | default([], true)"
     validate:
       - that: answer | reject('match', '^([a-z0-9-]+\\.)+[a-z]{2,}$') | list | length == 0
         msg: Every entry must be a base domain.
@@ -273,7 +273,7 @@ prompts:
       {{ setup_node_region_indexes.net_location | unique | sort | join(', ') if setup_node_region_indexes.net_location | length > 0 else 'none' }}.
     type: int
     default: "{{ setup_node_next_net_location_index }}"
-    when: "'vpn_caddy' in answers.groups | default([], true)"
+    when: "'vpn_node' in answers.groups | default([], true)"
     validate:
       - min: 1
 
@@ -284,7 +284,7 @@ prompts:
       {{ setup_node_region_indexes.chain_location | unique | sort | join(', ') if setup_node_region_indexes.chain_location | length > 0 else 'none' }}.
     type: int
     default: "{{ answers.net_location_index }}"
-    when: "'vpn_caddy' in answers.groups | default([], true)"
+    when: "'vpn_node' in answers.groups | default([], true)"
     validate:
       - min: 1
 
@@ -292,11 +292,11 @@ prompts:
     prompt: Primary protocol of the Remnawave node
     help: >-
       Picks the net-<geo>-<protocol> and chain-<geo>-<protocol> domains of the
-      host; written to vpn_caddy/remna.yaml.
+      host; written to vpn_node/remna.yaml.
     type: choice
     choices: "{{ setup_node_remna_protocol_types }}"
     default: "{{ setup_node_remna_protocol_type_default }}"
-    when: "'vpn_caddy' in answers.groups | default([], true)"
+    when: "'vpn_node' in answers.groups | default([], true)"
 
   # A domain outside Cloudflare (or one whose records are kept by hand): the
   # host stays out of domain_management, so playbooks/dns/* never see it.
@@ -322,4 +322,4 @@ prompts:
       80 and 443 of the domains (the cover passes the challenges on to it).
     type: bool
     default: "{{ answers.dns_managed | default(true) }}"
-    when: "'vpn_caddy' in answers.groups | default([], true)"
+    when: "'vpn_node' in answers.groups | default([], true)"

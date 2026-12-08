@@ -1,5 +1,5 @@
 # Protocols a Remnawave node can serve. The nodes pick one
-# (remna_node_primary_protocol_type, group_vars/vpn_caddy/remna.yaml) and the
+# (remna_node_primary_protocol_type, group_vars/vpn_node/remna.yaml) and the
 # panels derive their snippets and serverNames from all of them, so it lives
 # where both see it.
 remna_protocol_types:
