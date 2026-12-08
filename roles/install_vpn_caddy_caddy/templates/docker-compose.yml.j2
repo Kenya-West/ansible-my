@@ -52,7 +52,9 @@ services:
     labels:
       caddy: "${DOMAIN}"
       caddy.handle_path: "/{{ path_to_internal_services_predefined_full }}/caddy_exporter/metrics/*"
+{% if vpn_caddy_caddy_metrics_prometheus_user_password | length > 0 %}
       caddy.handle_path.basic_auth.prometheus: "${METRICS_PROMETHEUS_USER_PASSWORD}"
+{% endif %}
       caddy.handle_path.basic_auth.client: "${METRICS_CLIENT_USER_PASSWORD}"
       caddy.handle_path.metrics: ""
       UFW_MANAGED: "TRUE"

@@ -26,10 +26,20 @@ install_vpn_caddy_caddy_prune_sni_templates: false
 # analytics_node node_exporter and docker_exporter), resolved by
 # tasks/analytics_servers.yml from host_relations. The prometheus users of the
 # metrics endpoints are theirs; the Caddy metrics hash has a salt derived from
-# the hostname so that it does not change between runs.
+# the hostname so that it does not change between runs. A host whose
+# host_relations name no analytics_server for caddy gets no prometheus user
+# ('' here), so only the client user can read its Caddy metrics.
 vpn_caddy_caddy_metrics_prometheus_user_password: >-
   {{ hostvars[install_vpn_caddy_caddy_analytics_servers.caddy].prometheus_server_scrape_credentials.caddy.password
-     | password_hash('bcrypt', salt=((inventory_hostname ~ '-caddy-metrics') | hash('sha256'))[:21] ~ 'e') }}
+     | password_hash('bcrypt', salt=((inventory_hostname ~ '-caddy-metrics') | hash('sha256'))[:21] ~ 'e')
+     if 'caddy' in (install_vpn_caddy_caddy_analytics_servers | default({})) else '' }}
+
+# Components of tasks/analytics_servers.yml that may have no analytics_server:
+# they are left out of install_vpn_caddy_caddy_analytics_servers instead of
+# failing the play. node_exporter and docker_exporter (analytics_node) stay
+# required.
+install_vpn_caddy_caddy_analytics_optional_components:
+  - caddy
 install_vpn_caddy_caddy_node_exporter_users: >-
   {{ (node_exporter_basic_auth_users_for_caddy | default([])
       | rejectattr('name', 'equalto',
