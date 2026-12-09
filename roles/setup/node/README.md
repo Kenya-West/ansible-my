@@ -125,8 +125,9 @@ firewall or provider network policy; do not assume UFW alone filters it.
 For a proxied VPS, provision the proxy's route to the origin and public DNS
 and TLS separately. The SSH port forward does not forward HTTP.
 
-`playbooks/profile/all_minimal.yaml` can bootstrap and deploy Caddy on the
-same host; public DNS, VPN and UFW Docker steps skip it. It does not run all
+`playbooks/profile/all_minimal.yaml` (bootstrap, then the deploy plays of
+servers and nodes) can bootstrap and deploy Caddy on the same host; public
+DNS, server, VPN and UFW Docker steps skip it. It does not run all
 of the optional tasks in `node_private.yaml`, and opting into `analytics_node`
 also selects the shared certificate-copy play in `all_minimal.yaml`. Prefer
 `node_private.yaml` for a private origin with optional services.

@@ -62,9 +62,8 @@ domains_keys:
 Caddy then serves the dashboard there with its certificate; the login is
 `frp_dashboard_user` / `frp_dashboard_password`. Unset, the dashboard stays on
 `127.0.0.1` only. The domain needs an A record to the host:
-`kwtoolset/remap_dns_records` only builds records from `main`, `main_extra`
-and `remna_node`, so add it to `dns_records_addition` (or set it by hand), as
-for the other service domains. On a cover host it reaches Caddy once its
+`playbooks/dns/set_record_host.yaml` creates it from `domains_keys` like the
+other service domains. On a cover host it reaches Caddy once its
 certificate is issued and cover.yaml has run again, like any other domain of
 the host (`domains`).
 
