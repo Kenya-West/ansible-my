@@ -1,0 +1,43 @@
+---
+# Deploy everything a server added by ansible/server/add_server_initial.yaml
+# may run, after playbooks/profile/bootstrap_full.yaml. Each playbook targets
+# its own group, so a server runs only what its groups ask for. Limit the run
+# to the host.
+#
+# Not included, run by hand: the Telegram bots (remna_tgbot_*.yaml, no enable
+# flag, and they may share a domain) and the panel setup
+# (remnawave_generate_all.yaml, preview it with --check --diff first).
+
+# Add domains for server and setup webserver
+- import_playbook: ../dns/set_record_host.yaml
+- import_playbook: ../reverse_proxy/caddy.yaml
+
+# Remnawave panel
+- import_playbook: ../anti_censorship/server/remna.yaml
+- import_playbook: ../anti_censorship/server/remna_subpage.yaml
+- import_playbook: ../anti_censorship/server/remna_tg_miniapp.yaml
+
+# Analytics server
+- import_playbook: ../scenarios/install_analytics_on_server.yaml
+- import_playbook: ../observability/server/infra_billing.yaml
+
+# Analytics and monitoring of the server itself (analytics_node)
+- import_playbook: ../observability/node/node_exporter.yaml
+- import_playbook: ../observability/node/fail2ban_exporter.yaml
+- import_playbook: ../observability/node/logporter.yaml
+- import_playbook: ../observability/node/docker_exporter.yaml
+- import_playbook: ../observability/node/vector.yaml
+- import_playbook: ../observability/node/pushgateway.yaml
+
+# Messaging
+- import_playbook: ../messaging/server/matrix_synapse.yaml
+
+# Backup server, and backup tools of the server itself
+- import_playbook: ../backup/server/restic.yaml
+- import_playbook: ../backup/node/rclone.yaml
+- import_playbook: ../backup/node/postgres.yaml
+- import_playbook: ../backup/node/mongodb.yaml
+- import_playbook: ../backup/node/restic.yaml
+
+# Final configuration
+- import_playbook: ../networking/ufw_docker.yaml
