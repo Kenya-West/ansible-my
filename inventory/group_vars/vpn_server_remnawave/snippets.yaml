@@ -43,6 +43,13 @@ vpn_server_remnawave_snippets_nodes: >-
   {%- endfor -%}
   {{ out }}
 
+# Names of the panel snippets the generated configuration is written into.
+# Override them per panel in host_vars.
+vpn_server_remnawave_snippets_key_rules_all: rules_all_prod_1
+vpn_server_remnawave_snippets_key_outbounds_all: outbounds_all_prod_1
+# Prefix of the outbound tags (out-chain-<geo>-<protocol>-...).
+vpn_server_remnawave_snippets_outbound_tag_prefix: out-chain
+
 # Snippet templates live beside this file as snippet_<protocol key>_<revision>.yaml
 # and define one variable of the same name, e.g. vless_reality_tcp_001. The
 # protocol key is the key of remna_protocol_types whose value a node declares in

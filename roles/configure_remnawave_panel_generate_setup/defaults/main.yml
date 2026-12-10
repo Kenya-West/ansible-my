@@ -38,8 +38,7 @@ vpn_server_remnawave_tags:
     primary_filter: true
 
 # --- what the nodes are read from -------------------------------------------
-# Which Ansible group the nodes are taken from.
-vpn_server_remnawave_hosts_node_group: vpn_node
+# vpn_server_remnawave_hosts_node_group: see inventory/group_vars/vpn_server_remnawave/hosts.yaml
 
 # The relation a node names its panel by, the one its remna playbook resolves:
 # host_relations.<group>.components.<component>, then host_relations.<group>,
@@ -47,8 +46,7 @@ vpn_server_remnawave_hosts_node_group: vpn_node
 vpn_server_remnawave_hosts_node_relation_group: vpn_server_remnawave
 vpn_server_remnawave_hosts_node_relation_component: remna
 
-# What property of domains_keys to use for the remna_node domain type. It can be: main, remna_node, or else
-vpn_server_remnawave_hosts_node_manage_key: remna_node
+# vpn_server_remnawave_hosts_node_manage_key: see inventory/group_vars/vpn_server_remnawave/hosts.yaml
 
 # Which domain types to use for the remna_node domain type. Taken from vpn_deployment_domain_prefix.
 # These are the domains a node is entered through when it relays for someone else,
@@ -388,9 +386,7 @@ vpn_server_remnawave_final_mask:
 # in step, but anything outside this repo that hardcodes an id will not.
 vpn_server_remnawave_hosts_vless_route_id_base: 400
 
-# Route id put on every direct host. Leave empty to publish direct hosts
-# without a route id at all.
-vpn_server_remnawave_hosts_vless_route_id_direct: 2
+# vpn_server_remnawave_hosts_vless_route_id_direct: see inventory/group_vars/vpn_server_remnawave/hosts.yaml
 
 # --- cleaning (tasks_from: clean_hosts) -------------------------------------
 # What happens to the hosts carrying the primary tags. It can be: absent,
@@ -416,8 +412,9 @@ vpn_server_remnawave_config_profiles_clean_confirm: false
 # without it there are no outbounds, rules or other snippets to write.
 # Names of the panel snippets the generated configuration is written into.
 # Override them per panel in host_vars.
-vpn_server_remnawave_snippets_key_rules_all: rules_all_prod_1
-vpn_server_remnawave_snippets_key_outbounds_all: outbounds_all_prod_1
+# Moved to inventory/group_vars/vpn_server_remnawave/snippets.yaml (group vars use it):
+#   vpn_server_remnawave_snippets_key_rules_all: rules_all_prod_1
+#   vpn_server_remnawave_snippets_key_outbounds_all: outbounds_all_prod_1
 # A remna_protocol_types.<key>.full value.
 vpn_server_remnawave_snippets_default_protocol_type: vless-reality-tcp
 # Every exit's outbound, as {kind, address, protocol, template, tag}.
@@ -442,7 +439,8 @@ vpn_server_remnawave_snippets_whole: []
 # The role owns outbounds_all and rules_all whole and replaces their contents
 # on every run, so anything added to them by hand is gone after the next one.
 # Generated route ids must fall inside vpn_server_remnawave_snippets_vless_route_id_range.
-vpn_server_remnawave_snippets_outbound_tag_prefix: out-chain
+# Moved to inventory/group_vars/vpn_server_remnawave/snippets.yaml (group vars use it):
+#   vpn_server_remnawave_snippets_outbound_tag_prefix: out-chain
 vpn_server_remnawave_snippets_vless_route_id_range: [400, 999]
 # Whether to push the regenerated snippets into the config profiles that embed
 # them. It can be: on_change, never, always.

@@ -5,6 +5,16 @@
 # It can be: api_token, caddy_custom_path
 vpn_server_remnawave_access_mode: caddy_custom_path
 
+# Used by other group_vars files, so they live here and not in the role defaults
+# (which other roles, e.g. configure_remnawave_panel_credentials, do not see).
+# Which Ansible group the nodes are taken from.
+vpn_server_remnawave_hosts_node_group: vpn_node
+# What property of domains_keys to use for the remna_node domain type. It can be: main, remna_node, or else
+vpn_server_remnawave_hosts_node_manage_key: remna_node
+# Route id put on every direct host. Leave empty to publish direct hosts
+# without a route id at all.
+vpn_server_remnawave_hosts_vless_route_id_direct: 2
+
 # The panel configured is always the vpn_server_remnawave host the playbook
 # runs against, with the nodes whose host_relations resolve to it.
 
