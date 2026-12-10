@@ -24,3 +24,6 @@ host_relations:
       - host: {{ initial_configure_server_default_relation_host }}
 
 {% endif %}
+
+# Caddy takes 443 on this server (not the Remnawave node).
+caddy_occupy_HTTPS: true
