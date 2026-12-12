@@ -12,6 +12,16 @@
         ansible_user: "{{ bootstrap_user }}"
       when: bootstrap_user is defined
 
+    - name: Refuse an ansible_user forced with -e
+      ansible.builtin.assert:
+        that:
+          - ansible_user == (bootstrap_user | default(standard_user))
+        fail_msg: >-
+          ansible_user is '{{ ansible_user }}', expected
+          '{{ bootstrap_user | default(standard_user) }}'. Do not pass
+          -e ansible_user=...; use -e bootstrap_user=root --ask-pass for a fresh VPS.
+        quiet: true
+
 # Step 1: Bootstrap VPS preparation
 - import_playbook: ../bootstrap/users.yaml
 - import_playbook: ../bootstrap/keys.yaml
