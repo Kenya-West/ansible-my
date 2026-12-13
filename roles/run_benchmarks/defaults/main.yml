@@ -64,6 +64,10 @@ benchmarks_timeout: 900
 # what it was. Only the runtime value changes, a reboot also restores it.
 benchmarks_enable_bbr: true
 
+# Fall back to the playbook's list, if supplied. Inventory can override this
+# role default directly, including with an empty list.
+benchmarks_pause_systemd_units: "{{ _benchmarks_pause_systemd_units_default | default([]) }}"
+
 # Names from benchmarks_list to run; empty runs all of them
 benchmarks_select: []
 # Fail the host at the end when a benchmark produced no screenshot

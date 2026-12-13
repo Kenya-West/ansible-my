@@ -1,0 +1,81 @@
+---
+- name: Run the benchmarks
+  block:
+    # BBR is switched on for the run only (runtime value, nothing written to
+    # sysctl files), and the previous algorithm is put back in `always`
+    - name: Read the current TCP congestion control
+      ansible.builtin.command: sysctl -n net.ipv4.tcp_congestion_control
+      register: benchmarks_tcp_cc_before
+      changed_when: false
+      when: benchmarks_enable_bbr | bool
+
+    - name: Switch TCP congestion control to BBR for the benchmarks
+      ansible.builtin.command: sysctl -w net.ipv4.tcp_congestion_control=bbr
+      register: benchmarks_bbr_set
+      changed_when: benchmarks_bbr_set.rc == 0
+      # A kernel without tcp_bbr refuses; the benchmarks then run as they are
+      failed_when: false
+      when:
+        - benchmarks_enable_bbr | bool
+        - benchmarks_tcp_cc_before.stdout | trim != 'bbr'
+
+    - name: Warn when BBR could not be enabled
+      ansible.builtin.debug:
+        msg: >-
+          BBR is not available on this kernel, the benchmarks run with
+          {{ benchmarks_tcp_cc_before.stdout | trim }}:
+          {{ benchmarks_bbr_set.stderr | default('') | trim }}
+      when:
+        - benchmarks_bbr_set is not skipped
+        - benchmarks_bbr_set.rc | default(0) != 0
+
+    - name: Create a remote work directory
+      ansible.builtin.tempfile:
+        state: directory
+        suffix: .benchmarks
+      register: benchmarks_workdir
+
+    - name: Copy the capture scripts
+      ansible.builtin.copy:
+        src: "{{ item }}"
+        dest: "{{ benchmarks_workdir.path }}/{{ item }}"
+        mode: "0755"
+      loop:
+        - pty-capture.sh
+        - pty-runner.sh
+        - ansi-flatten.py
+        - render-png.sh
+
+    - name: Pause selected systemd units
+      ansible.builtin.include_tasks: pause_systemd.yml
+      when: benchmarks_pause_systemd_units != []
+
+    # Files are numbered by position in the full list, so a benchmark keeps
+    # its number when only some are selected
+    - name: Run each benchmark in turn
+      ansible.builtin.include_tasks: run_one.yml
+      loop: "{{ benchmarks_list }}"
+      loop_control:
+        loop_var: benchmark_item
+        index_var: benchmark_index
+        label: "{{ benchmark_item.name }}"
+      vars:
+        benchmark: "{{ benchmark_item | combine({'file': '%02d_%s' | format(benchmark_index + 1, benchmark_item.name)}) }}"
+      when: >-
+        benchmarks_select | length == 0
+        or benchmark_item.name in benchmarks_select
+
+  always:
+    - name: Switch TCP congestion control back to {{ benchmarks_tcp_cc_before.stdout | default('') | trim }}
+      ansible.builtin.command: "sysctl -w net.ipv4.tcp_congestion_control={{ benchmarks_tcp_cc_before.stdout | trim }}"
+      changed_when: true
+      when:
+        - benchmarks_bbr_set is defined
+        - benchmarks_bbr_set is not skipped
+        - benchmarks_bbr_set.rc | default(1) == 0
+
+    - name: Remove the remote work directory
+      ansible.builtin.file:
+        path: "{{ benchmarks_workdir.path }}"
+        state: absent
+      when: benchmarks_workdir.path is defined

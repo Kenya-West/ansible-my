@@ -17,6 +17,36 @@ ansible-playbook -i inventory/production.ini playbooks/maintenance/benchmarks.ya
 ansible-playbook ... -e '{"benchmarks_select": ["yabs", "bench_sh"]}'
 ```
 
+## Pause systemd units during measurements
+
+On Ubuntu 22.04 and later, the benchmark playbook pauses `docker.socket`
+and `docker.service` by default. Stopping Docker can interrupt running
+containers and make the Docker API unavailable during the benchmarks.
+
+Set `benchmarks_pause_systemd_units` in inventory or with `-e` to replace
+the default list. Use system-level `.service`, `.socket`, and `.timer`
+names in stop order, with sockets and timers before the services they
+activate. Set the list to `[]` to opt out. The role also defaults to an
+empty list when called outside the benchmark playbook.
+
+```yaml
+benchmarks_pause_systemd_units:
+  - example.timer
+  - example.service
+```
+
+After preparation, the role checks all selected units before stopping any.
+It skips missing and inactive units and aborts if a unit's state is unknown
+or changing, or if an active unit's configuration is unavailable for restart.
+It starts the previously active units in reverse order after benchmark
+cleanup. Boot enablement is preserved, and check mode skips unit changes.
+
+Restoration runs after ordinary Ansible task failures while the host is
+reachable, including stop failures and benchmark cleanup failures. The play
+reports restart failures after trying all eligible units. Controller
+termination or loss of host connectivity can prevent restoration.
+[Ansible block error handling](https://docs.ansible.com/projects/ansible/latest/playbook_guide/playbooks_blocks.html)
+
 ## Steps
 
 1. When `/usr/local/bin/freeze` is missing (or `benchmarks_freeze_update` is

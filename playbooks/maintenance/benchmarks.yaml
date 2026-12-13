@@ -6,6 +6,9 @@
   become: true
   vars:
     benchmarks_use_ohmyposh: false
+    _benchmarks_pause_systemd_units_default:
+      - docker.socket
+      - docker.service
 
   environment:
     EGET_GITHUB_TOKEN: "{{ github_api_token_eget | default(omit) }}"
