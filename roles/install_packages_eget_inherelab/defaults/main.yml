@@ -8,3 +8,10 @@ eget_config_location: "/home/{{ standard_user }}/.config/eget/eget.toml"
 # as root has to set HOME to this.
 eget_home: "/home/{{ standard_user }}"
 eget_installed_location: "{{ eget_home }}/.config/eget/installed.toml"
+
+# Seconds `eget install --all` or `eget update --all` may run before it is
+# killed. eget has no read timeout, so a stalled download would hang forever.
+eget_install_timeout: 1800
+
+# Regex for eget's asset prompt in its output
+eget_prompt_marker: 'Your choice \[default:|Select package resource'

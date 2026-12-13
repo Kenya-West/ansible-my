@@ -41,8 +41,7 @@
   file = "{{ pkg.file }}"
 {%   endif %}
 {%   if pkg.assets is defined %}
-{%     set asset_filters = pkg.assets | map('split', ',') | flatten | map('trim') | reject('equalto', '') | list %}
-  asset_filters = [{% for a in asset_filters %}"{{ a }}"{% if not loop.last %}, {% endif %}{% endfor %}]
+  asset_filters = [{% for a in pkg.assets %}"{{ a }}"{% if not loop.last %}, {% endif %}{% endfor %}]
 {%   endif %}
 {#   Without tag_policy, `eget update` ignores the tag and goes for the latest release. #}
 {%   if pkg.tag is defined %}

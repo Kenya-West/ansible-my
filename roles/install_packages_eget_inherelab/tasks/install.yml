@@ -1,11 +1,90 @@
+# eget asks which asset to take when a package's filters leave more than one.
+# With stdin open, as Ansible leaves it, that prompt waits forever. With stdin
+# at /dev/null it fails at once with "EOF", and `--all` goes on with the other
+# packages. The summary it ends with names only the first failed package.
 - name: Execute eget install
   become: true
   become_user: root
-  environment: 
+  environment:
     HOME: "{{ eget_home }}"
     EGET_CONFIG: "{{ eget_config_location }}"
     EGET_GITHUB_TOKEN: "{{ eget_github_token_check.stdout }}"
     NO_COLOR: "1"
   ansible.builtin.shell:
-    cmd: eget install --all
+    cmd: "timeout -k 10 {{ eget_install_timeout | int }} eget install --all </dev/null"
   register: eget_install_result
+  failed_when: false
+
+- name: Find out which packages stopped at an asset prompt
+  when:
+    - eget_install_result.rc != 0
+    - (eget_install_result.stdout ~ eget_install_result.stderr) is search(eget_prompt_marker)
+  block:
+    # eget prints "📦 Asset <url>" once it has chosen an asset without asking,
+    # so a package of a repo with fewer such lines than entries may have
+    # prompted. It is only a candidate: two packages can share a repo.
+    - name: Collect the packages that may have prompted
+      ansible.builtin.set_fact:
+        eget_prompt_candidates: "{{ eget_prompt_candidates | default([]) + [eget_package_name] }}"
+      vars:
+        eget_package_name: >-
+          {{ item.bin_name
+             | default(item.file
+                       | default((item.repo.split('/') | last).split('.')[0])) }}
+        eget_repo_asset_lines: >-
+          {{ (eget_install_result.stdout_lines + eget_install_result.stderr_lines)
+             | select('search', 'Asset [^ ]*' ~ (item.repo | regex_escape) ~ '(/|$)')
+             | list | length }}
+        eget_repo_entries: >-
+          {{ packages_binary_list | selectattr('repo', 'equalto', item.repo) | list | length }}
+      loop: "{{ packages_binary_list }}"
+      loop_control:
+        label: "{{ item.repo }}"
+      when: eget_repo_asset_lines | int < eget_repo_entries | int
+
+    # One at a time, each prompt follows the package it belongs to. Prints each
+    # package that prompted and the assets eget offered for it.
+    - name: Install the candidates one by one to see which prompt
+      become: true
+      become_user: root
+      environment:
+        HOME: "{{ eget_home }}"
+        EGET_CONFIG: "{{ eget_config_location }}"
+        EGET_GITHUB_TOKEN: "{{ eget_github_token_check.stdout }}"
+        NO_COLOR: "1"
+      ansible.builtin.shell:
+        cmd: |
+          for name in {{ eget_prompt_candidates | default([]) | map('quote') | join(' ') }}; do
+            out=$(timeout -k 10 {{ eget_install_timeout | int }} eget install "$name" </dev/null 2>&1)
+            if printf '%s\n' "$out" | grep -qE {{ eget_prompt_marker | quote }}; then
+              echo "$name, choices:"
+              printf '%s\n' "$out" | grep -E '^[> ] +[0-9]+\) ' | sed -E 's/^[> ] +/    /' | sort -u -n -k1
+            fi
+          done
+      register: eget_prompt_probe
+      changed_when: false
+      failed_when: false
+
+    - name: Fail on packages that stopped at an asset prompt
+      ansible.builtin.fail:
+        msg: |-
+          eget asked which asset to install and got no answer: the filters leave more than one asset.
+          Add `assets:` filters for {{ 'these packages' if eget_prompt_probe.stdout_lines else 'the package' }} in packages_binary_list.
+          {% if eget_prompt_probe.stdout_lines %}
+          {{ eget_prompt_probe.stdout }}
+          {% else %}
+          Installing the {{ eget_prompt_candidates | default([]) | length }} candidate(s) one by one prompted no more; eget said:
+          {{ (eget_install_result.stdout_lines + eget_install_result.stderr_lines)
+             | select('search', 'ERROR') | join(' / ') }}
+          {% endif %}
+
+- name: Fail if eget install failed
+  ansible.builtin.fail:
+    msg: >-
+      {{ ('eget install timed out after ' ~ eget_install_timeout ~ ' s.')
+         if eget_install_result.rc == 124 else
+         ('eget install failed with rc ' ~ eget_install_result.rc ~ '.') }}
+      Last lines:
+      {{ (eget_install_result.stdout_lines + eget_install_result.stderr_lines)[-10:]
+         | join(' / ') }}
+  when: eget_install_result.rc != 0
