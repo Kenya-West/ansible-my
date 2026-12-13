@@ -112,12 +112,8 @@ packages_binary_list_essentials:
       - tar.gz
   - repo: fastfetch-cli/fastfetch
     assets:
-      - '^polyfilled,tar.gz'
-    file: "REG:/usr/bin/fastfetch$"
-    bin_name: fastfetch
-  - repo: fastfetch-cli/fastfetch
-    assets:
-      - '^polyfilled,tar.gz'
+      - ^polyfilled
+      - tar.gz
     file: "REG:/usr/bin/flashfetch$"
     bin_name: flashfetch
   - repo: charmbracelet/freeze
