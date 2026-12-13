@@ -76,6 +76,8 @@ packages_binary_list_essentials:
     assets:
       - musl
   - repo: walles/riff
+  - repo: walles/moor
+    bin_name: moor
   - repo: isd-project/isd
   - repo: wzv5/pping
   - repo: https://downloads.rclone.org/rclone-current-linux-amd64.zip
