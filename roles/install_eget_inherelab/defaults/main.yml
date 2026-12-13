@@ -10,3 +10,9 @@ eget_inherelab_version: ""
 # unless eget_inherelab_version is set. The amd64 builds from v1.16.0 on die
 # there with SIGILL (illegal instruction).
 eget_inherelab_version_without_avx: "v1.15.2"
+
+# Home of the user who owns eget's state. eget always keeps installed.toml in
+# $HOME/.config/eget, whatever EGET_CONFIG says, so every task that runs eget
+# as root has to set HOME to this.
+eget_home: "/home/{{ standard_user }}"
+eget_installed_location: "{{ eget_home }}/.config/eget/installed.toml"

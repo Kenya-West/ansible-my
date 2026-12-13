@@ -2,3 +2,9 @@
 # defaults file for roles/install_packages_eget_inherelab
 
 eget_config_location: "/home/{{ standard_user }}/.config/eget/eget.toml"
+
+# Home of the user who owns eget's state. eget always keeps installed.toml in
+# $HOME/.config/eget, whatever EGET_CONFIG says, so every task that runs eget
+# as root has to set HOME to this.
+eget_home: "/home/{{ standard_user }}"
+eget_installed_location: "{{ eget_home }}/.config/eget/installed.toml"

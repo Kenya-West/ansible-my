@@ -4,7 +4,7 @@
   failed_when: false
 
 - name: Count installed.toml entries
-  ansible.builtin.command: "yq '.installed | length' {{ eget_config_location | dirname }}/installed.toml"
+  ansible.builtin.command: "yq '.installed | length' {{ eget_installed_location }}"
   register: eget_installed_entry_count
   failed_when: false
 
@@ -23,7 +23,7 @@
 - name: Execute files/check_packages.sh and collect results
   become: true
   become_user: "{{ standard_user }}"
-  ansible.builtin.script: "files/check_packages.sh {{ eget_config_location }} {{ eget_config_location | dirname }}/installed.toml"
+  ansible.builtin.script: "files/check_packages.sh {{ eget_config_location }} {{ eget_installed_location }}"
   register: eget_config_entries_consistent_check
   failed_when: eget_config_entries_consistent_check.rc != 0
   when: eget_config_entries_matched
@@ -47,6 +47,7 @@
   become: true
   become_user: root
   environment: 
+    HOME: "{{ eget_home }}"
     EGET_CONFIG: "{{ eget_config_location }}"
     EGET_GITHUB_TOKEN: "{{ eget_github_token_check.stdout }}"
     NO_COLOR: "1"

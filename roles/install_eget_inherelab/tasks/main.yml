@@ -4,19 +4,9 @@
 - name: Run check_eget.yml to determine if eget is installed and if it is the inherelab fork
   ansible.builtin.include_tasks: check_eget.yml
 
-# rc 1: an x86_64 CPU without AVX
-- name: Check whether the CPU can run the latest eget build
-  ansible.builtin.shell:
-    cmd: test "$(uname -m)" != x86_64 || grep -qw avx /proc/cpuinfo
-  register: eget_cpu_check
-  changed_when: false
-  failed_when: eget_cpu_check.rc not in [0, 1]
-
-- name: Choose the eget release (empty means latest)
-  ansible.builtin.set_fact:
-    eget_inherelab_release: >-
-      {{ eget_inherelab_version
-         or (eget_inherelab_version_without_avx if eget_cpu_check.rc == 1 else '') }}
+# Also chooses the release, eget_inherelab_release
+- name: Prepare eget state of {{ standard_user }}
+  ansible.builtin.include_tasks: prepare_user_state.yml
 
 - name: Decide whether eget has to be installed
   ansible.builtin.set_fact:
@@ -108,6 +98,7 @@
     cmd: "timeout {{ eget_inherelab_timeout_seconds }}s eget update inherelab/eget"
     chdir: "/home/{{ standard_user }}"
   environment:
+    HOME: "{{ eget_home }}"
     NO_COLOR: "1"
   register: eget_update_result
   failed_when: false
@@ -160,6 +151,7 @@
     cmd: "timeout {{ eget_inherelab_timeout_seconds }}s eget install --to {{ eget_location_bin }} inherelab/eget"
     chdir: "/home/{{ standard_user }}"
   environment:
+    HOME: "{{ eget_home }}"
     NO_COLOR: "1"
   register: eget_install_result
   when:
@@ -222,3 +214,6 @@
   ansible.builtin.file:
     path: /root/.local/bin/eget
     state: absent
+
+- name: Give eget and its state to {{ standard_user }}
+  ansible.builtin.include_tasks: restore_ownership.yml

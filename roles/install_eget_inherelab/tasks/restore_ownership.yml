@@ -1,0 +1,29 @@
+---
+# Run after eget ran as root: {{ standard_user }} must be able to update,
+# replace and remove everything it installed.
+
+- name: Give eget's config and cache back to {{ standard_user }}
+  become: true
+  become_user: root
+  ansible.builtin.file:
+    path: "{{ eget_home }}/{{ item }}"
+    state: directory
+    owner: "{{ standard_user }}"
+    group: "{{ standard_user }}"
+    recurse: true
+    follow: false
+  loop:
+    - .config/eget
+    - .cache/eget
+
+# The same ownership that copy_eget_binaries_from_controller sets
+- name: Make {{ standard_user }} own {{ eget_location_bin }} and everything in it
+  become: true
+  become_user: root
+  ansible.builtin.file:
+    path: "{{ eget_location_bin }}"
+    state: directory
+    owner: "{{ standard_user }}"
+    group: "{{ standard_user }}"
+    recurse: true
+    follow: false

@@ -157,7 +157,12 @@
         EGET_GITHUB_TOKEN: "{{ eget_github_token_check.stdout }}"
         NO_COLOR: "1"
       ansible.builtin.shell:
+        # eget records installs in $HOME/.config/eget/installed.toml whatever
+        # EGET_CONFIG says: a throwaway HOME keeps the controller user's own
+        # file free of cache paths. Exported here and not in `environment`, which
+        # would also move the async job files.
         cmd: |
+          export HOME={{ eget_temp_dir.path | quote }}
           attempt=1
           while [ "$attempt" -le {{ eget_install_attempts | int }} ]; do
             timeout -k 10 {{ eget_install_attempt_timeout | int }} {{ eget_temp_dir.path }}/eget install --all --retries {{ eget_install_retries }} && exit 0

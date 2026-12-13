@@ -45,3 +45,11 @@
   tag_policy = "tag"
 {%   endif %}
 {% endfor %}
+{#   `eget update --all` covers eget itself too. Keep it on the release that this CPU can run. #}
+{% if eget_inherelab_release %}
+
+[packages.eget]
+  repo = "inherelab/eget"
+  tag = "{{ eget_inherelab_release }}"
+  tag_policy = "tag"
+{% endif %}
