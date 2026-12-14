@@ -1,0 +1,42 @@
+---
+# Leaves the host with the eget state that install_packages_eget_inherelab
+# would: {{ standard_user }}'s eget.toml, and an installed.toml that lists the
+# copied packages at their paths on the host, so that `eget update` there works.
+
+- name: Write the host's eget config, as install_packages_eget_inherelab does
+  ansible.builtin.include_role:
+    name: install_packages_eget_inherelab
+    tasks_from: config.yml
+
+# Merged into it: the host may list packages that the controller did not
+# download, such as eget itself.
+- name: Check for the host's eget installed.toml
+  become: true
+  become_user: root
+  ansible.builtin.stat:
+    path: "{{ eget_installed_location }}"
+  register: eget_host_installed_stat
+
+- name: Read the host's eget installed.toml
+  become: true
+  become_user: root
+  ansible.builtin.slurp:
+    src: "{{ eget_installed_location }}"
+  register: eget_host_installed
+  when: eget_host_installed_stat.stat.exists
+
+- name: Write installed.toml with the copied packages at their paths on the host
+  become: true
+  become_user: root
+  ansible.builtin.copy:
+    content: >-
+      {{ lookup('ansible.builtin.file', eget_cache_dir ~ '/installed.toml', rstrip=false)
+         | eget_installed_for_host(
+             (eget_host_installed.content | b64decode) if eget_host_installed_stat.stat.exists else '',
+             eget_cache_dir ~ '/binaries',
+             packages_binary_list,
+             eget_host_bin_dir) }}
+    dest: "{{ eget_installed_location }}"
+    owner: "{{ standard_user }}"
+    group: "{{ standard_user }}"
+    mode: "0644"
