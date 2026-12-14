@@ -28,7 +28,8 @@ runs with a warning and the next run retries. A forced refresh, a first
 download or a changed `url` fail instead.
 
 The namespace directory belongs to the role: with `configure_mise_prune`
-(default on) task directories not listed are removed.
+(default on) entries listed in neither `configure_mise_remote_scripts` nor
+`configure_mise_local_scripts` are removed.
 
 ```yaml
 configure_mise_remote_scripts:
@@ -38,3 +39,50 @@ configure_mise_remote_scripts:
     ttl_days: 7                  # optional, configure_mise_remote_scripts_ttl_days
     filename: script.sh          # optional, defaults to the URL basename
 ```
+
+## Local scripts
+
+`configure_mise_local_scripts` lists scripts shipped with the role
+(`templates/local/<src>`), deployed as a single file task
+`<namespace>:<name>`. They download nothing. Names share the namespace with
+the remote scripts and must not repeat one of them.
+
+```yaml
+configure_mise_local_scripts:
+  - name: logs                   # [A-Za-z0-9_-], not "refresh"
+    description: Browse ~/logs with fzf and follow the chosen log in a pager
+    src: logs.sh.j2
+```
+
+### `vps:logs`
+
+Picks a log under `configure_mise_logs_dir` (`~/logs`, or `LOGS_DIR`) and opens
+it in a pager that follows new lines. Rotated and archived files
+(`configure_mise_logs_rotated_regex`: `.1`, `.gz`, dateext, caddy's
+`-<timestamp>-size.log`…) are hidden unless `-a` is given.
+
+| Command | Effect |
+| --- | --- |
+| `mise run vps:logs` | fzf over every live log in the tree, newest first, with a tail preview |
+| `mise run vps:logs common` | case-insensitive part of the path: one match opens it, several open fzf with just those |
+| `mise run vps:logs -a access` | include rotated / compressed logs |
+| `mise run vps:logs -F caddy/common` | open without following |
+| `mise run vps:logs -p less nginx/error` | force a pager (also `LOGS_PAGER=less`) |
+| `mise run vps:logs -l [query]` | print the matching absolute paths and exit |
+| `mise run vps:logs -h` | help (`-- --help` works too; a bare `--help` is mise's) |
+
+In fzf: `ctrl-a` shows all logs, `ctrl-o` live logs only, `ctrl-r` refreshes
+the preview. The picker needs fzf and fails without it; a query with a single
+match does not.
+
+Pager order is `configure_mise_logs_pagers` (moor, bat, less), first installed wins:
+
+| Pager | Live log | Compressed log / `-F` |
+| --- | --- | --- |
+| moor | `moor -follow`, stays at the end as lines arrive | `moor` (decompresses itself) |
+| bat (`batcat`) | streams `tail -F` with highlighting, no paging; ctrl-c quits | decompressed into `bat --paging=always` |
+| less | `less +F`: ctrl-c to scroll/search, `F` to follow again, `q` quits | decompressed into `less +G` |
+
+Logs written by containers are usually `root:root 0600`: files the user cannot
+read are opened through `sudo`. The password, if sudo needs one, is asked once
+before fzf starts so the previews can use `sudo -n`.

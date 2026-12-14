@@ -1,0 +1,269 @@
+#!/usr/bin/env bash
+#MISE description={{ item.description | default('Browse log files') | to_json }}
+#MISE dir="{{ '{{cwd}}' }}"
+#MISE raw=true
+#MISE quiet=true
+# {{ ansible_managed }} (role configure_mise)
+
+set -euo pipefail
+
+task_name={{ (configure_mise_remote_scripts_namespace ~ ':' ~ item.name) | quote }}
+default_root={{ configure_mise_logs_dir | quote }}
+rotated_re={{ configure_mise_logs_rotated_regex | trim | quote }}
+tail_lines={{ configure_mise_logs_tail_lines | int }}
+default_pagers={{ configure_mise_logs_pagers | join(' ') | quote }}
+{% raw %}
+compressed_re='\.(gz|bz2|xz|zst|lz4|zip|Z)$'
+
+usage() {
+    cat <<EOF
+Usage: mise run $task_name [-a] [-F] [-p PAGER] [-l] [QUERY]
+
+Pick a log file under ${LOGS_DIR:-$default_root} and open it in a pager that
+follows new lines. Rotated and compressed logs are hidden unless -a is given.
+
+  QUERY     part of the file path (case-insensitive): one match opens it,
+            several open the picker with only those
+  -a        include rotated / compressed logs
+  -F        do not follow; open the file statically
+  -p PAGER  moor, bat or less (default order: $default_pagers; or LOGS_PAGER)
+  -l        print the matching paths and exit
+  -h        this help (mise run $task_name -- --help works too)
+
+Picker keys: ctrl-a show all logs, ctrl-o live logs only, ctrl-r refresh preview.
+Unreadable files (root-owned logs) are read through sudo.
+EOF
+}
+
+die() { printf '%s: %s\n' "$task_name" "$*" >&2; exit 1; }
+
+root=${LOGS_DIR:-$default_root}
+root=${root%/}
+export LOGS_DIR=$root
+self=$(readlink -f -- "${BASH_SOURCE[0]}")
+
+# Prefix for commands reading "$1": sudo when the file is not readable.
+# Previews never prompt (-n); the password is asked once before fzf starts.
+reader_for() {
+    reader=()
+    [[ -r "$1" ]] && return 0
+    if [[ "${2:-}" == noprompt ]]; then reader=(sudo -n --); else reader=(sudo --); fi
+}
+
+# Command that writes the (decompressed) contents of a file to stdout
+decompressor_for() {
+    case "$1" in
+        *.gz | *.Z) decompress=(gzip -dc --) ;;
+        *.bz2) decompress=(bzip2 -dc --) ;;
+        *.xz) decompress=(xz -dc --) ;;
+        *.zst) decompress=(zstd -dcq --) ;;
+        *.lz4) decompress=(lz4 -dc --) ;;
+        *.zip) decompress=(unzip -p --) ;;
+        *) decompress=(cat --) ;;
+    esac
+}
+
+human_size() {
+    local bytes=$1 i=0 units=(B K M G T)
+    while ((bytes >= 1024 && i < 4)); do
+        bytes=$((bytes / 1024))
+        i=$((i + 1))
+    done
+    printf -v REPLY '%d%s' "$bytes" "${units[i]}"
+}
+
+# One line per log, newest first: "mtime<TAB>size<TAB>relative path"
+list_logs() {
+    local all=$1 _ts when size path
+    [[ -d "$root" ]] || die "no log directory $root"
+    find -L "$root" -mindepth 1 -type f -printf '%T@\t%TY-%Tm-%Td %TH:%TM\t%s\t%P\n' 2>/dev/null |
+        LC_ALL=C sort -t $'\t' -k1,1nr |
+        while IFS=$'\t' read -r _ts when size path; do
+            if [[ "$all" != true && "${path##*/}" =~ $rotated_re ]]; then continue; fi
+            human_size "$size"
+            printf '%s\t%s\t%s\n' "$when" "$REPLY" "$path"
+        done
+}
+
+color_log() {
+    local bat
+    bat=$(command -v batcat || command -v bat || true)
+    if [[ -n "$bat" ]]; then
+        "$bat" --color=always --style=plain --paging=never --language=log
+    else
+        cat
+    fi
+}
+
+preview() {
+    local file="$root/$1"
+    local -a reader decompress
+    reader_for "$file" noprompt
+    decompressor_for "$file"
+    printf '%s  (%s)\n\n' "$1" "$(stat -L -c '%U:%G %a, modified %y' -- "$file" | cut -d. -f1)"
+    if [[ "${decompress[0]}" == cat ]]; then
+        "${reader[@]}" tail -n "$tail_lines" -- "$file" 2>&1 | color_log
+    else
+        "${reader[@]}" "${decompress[@]}" "$file" 2>&1 | tail -n "$tail_lines" | color_log
+    fi
+}
+
+# Ask the sudo password once if some log cannot be read without it
+prime_sudo() {
+    [[ -n "$(find -L "$root" -mindepth 1 -type f ! -readable -print -quit 2>/dev/null)" ]] || return 0
+    sudo -n true 2>/dev/null && return 0
+    printf '%s: some logs are root-only, sudo is used to read them\n' "$task_name" >&2
+    sudo -v || true
+}
+
+pick() {
+    local all=$1 lines=$2 query=$3 prompt='logs> '
+    [[ "$all" == true ]] && prompt='all logs> '
+    local self_q
+    printf -v self_q '%q' "$self"
+    printf '%s\n' "$lines" | fzf \
+        --scheme=path --delimiter=$'\t' --nth=3 --no-multi \
+        --prompt="$prompt" --query="$query" \
+        --header="$root  |  ctrl-a: all logs  ctrl-o: live logs  ctrl-r: refresh preview" \
+        --preview="$self_q --_preview {3}" \
+        --preview-window='down,60%,follow' \
+        --bind="ctrl-a:reload($self_q --_list -a)+change-prompt(all logs> )" \
+        --bind="ctrl-o:reload($self_q --_list)+change-prompt(logs> )" \
+        --bind='ctrl-r:refresh-preview'
+}
+
+resolve_pager() {
+    local name
+    for name in ${LOGS_PAGER:-$default_pagers}; do
+        case "$name" in
+            moor | less) command -v "$name" >/dev/null && { pager=$name; return 0; } ;;
+            bat | batcat)
+                pager=$(command -v batcat || command -v bat || true)
+                [[ -n "$pager" ]] && return 0
+                ;;
+            *) die "unknown pager '$name' (moor, bat or less)" ;;
+        esac
+        [[ -n "${LOGS_PAGER:-}" ]] && die "pager '$name' is not installed"
+    done
+    die "none of $default_pagers is installed"
+}
+
+open_log() {
+    local rel=$1 follow=$2 file="$root/$1" pager
+    local -a reader decompress
+    [[ "$file" =~ $compressed_re ]] && follow=false
+    reader_for "$file"
+    decompressor_for "$file"
+    resolve_pager
+
+    case "${pager##*/}" in
+        moor)
+            # moor decompresses by itself; -follow keeps the view at the end
+            if [[ "$follow" == true ]]; then
+                exec "${reader[@]}" moor -follow "$file"
+            fi
+            exec "${reader[@]}" moor "$file"
+            ;;
+        less)
+            if [[ "$follow" == true ]]; then
+                # ctrl-c stops following to scroll/search, F resumes, q quits
+                exec "${reader[@]}" less -R +F -- "$file"
+            fi
+            "${reader[@]}" "${decompress[@]}" "$file" | less -R +G
+            ;;
+        *)
+            if [[ "$follow" == true ]]; then
+                # bat cannot page a growing file: stream the tail, ctrl-c quits
+                printf '%s: following %s, ctrl-c to quit\n' "$task_name" "$rel" >&2
+                "${reader[@]}" tail -n "$tail_lines" -F -- "$file" |
+                    "$pager" --paging=never --color=always --style=plain --language=log || true
+                exit 0
+            fi
+            "${reader[@]}" "${decompress[@]}" "$file" |
+                "$pager" --paging=always --color=always --language=log --file-name="$rel"
+            ;;
+    esac
+}
+
+# Internal modes used by the fzf picker
+case "${1:-}" in
+    --_list)
+        all=false
+        [[ "${2:-}" == -a ]] && all=true
+        list_logs "$all"
+        exit 0
+        ;;
+    --_preview)
+        preview "$2"
+        exit 0
+        ;;
+esac
+
+all=false follow=true list_only=false query=
+while (($#)); do
+    case "$1" in
+        -a | --all) all=true ;;
+        -F | --no-follow) follow=false ;;
+        -l | --list) list_only=true ;;
+        -p | --pager)
+            [[ $# -ge 2 ]] || die "-p needs a pager name"
+            LOGS_PAGER=$2
+            shift
+            ;;
+        -h | --help)
+            usage
+            exit 0
+            ;;
+        --)
+            shift
+            (($# <= 1)) || die "only one QUERY is accepted"
+            [[ $# -eq 0 || -z "$query" ]] || die "only one QUERY is accepted"
+            query=${1:-$query}
+            break
+            ;;
+        -*) die "unknown option $1 (see -h)" ;;
+        *)
+            [[ -z "$query" ]] || die "only one QUERY is accepted"
+            query=$1
+            ;;
+    esac
+    shift
+done
+
+lines=$(list_logs "$all")
+if [[ -n "$query" ]]; then
+    matched=
+    while IFS= read -r line; do
+        [[ -n "$line" ]] || continue
+        shopt -s nocasematch
+        [[ "${line##*$'\t'}" == *"$query"* ]] && matched+=$line$'\n'
+        shopt -u nocasematch
+    done <<<"$lines"
+    if [[ -z "$matched" ]]; then
+        hint=
+        if [[ "$all" != true ]] && "$self" -l -a -- "$query" >/dev/null 2>&1; then
+            hint=" (rotated logs match: add -a)"
+        fi
+        die "no log matches '$query'$hint"
+    fi
+    lines=${matched%$'\n'}
+fi
+[[ -n "$lines" ]] || die "no logs under $root"
+
+if [[ "$list_only" == true ]]; then
+    while IFS= read -r line; do
+        printf '%s/%s\n' "$root" "${line##*$'\t'}"
+    done <<<"$lines"
+    exit 0
+fi
+
+if [[ "$lines" == *$'\n'* || -z "$query" ]]; then
+    command -v fzf >/dev/null || die "fzf is not installed; pass a QUERY that matches one file, or -l to list"
+    prime_sudo
+    selected=$(pick "$all" "$lines" "$query") || exit 0
+else
+    prime_sudo
+    selected=$lines
+fi
+open_log "${selected##*$'\t'}" "$follow"
+{% endraw %}

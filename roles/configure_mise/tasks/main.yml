@@ -16,6 +16,22 @@
   loop_control:
     label: "{{ item.name | default('?') }}"
 
+- name: Validate local script entries
+  ansible.builtin.assert:
+    that:
+      - item.name is defined
+      - item.name is match('^[A-Za-z0-9_-]+$')
+      - item.name != 'refresh'
+      - item.src is defined
+      - item.name not in (configure_mise_remote_scripts | map(attribute='name') | list)
+    fail_msg: >-
+      configure_mise_local_scripts entries need a name of [A-Za-z0-9_-]
+      (not "refresh", not also a remote script) and a src template; got {{ item }}
+    quiet: true
+  loop: "{{ configure_mise_local_scripts }}"
+  loop_control:
+    label: "{{ item.name | default('?') }}"
+
 - name: Check whether mise is installed
   ansible.builtin.command: bash -lc 'command -v mise'
   become: true
@@ -84,6 +100,18 @@
   loop_control:
     label: "{{ configure_mise_remote_scripts_namespace }}:{{ item.name }}:refresh"
 
+# A plain file (no directory) is the task <namespace>:<name>
+- name: Deploy each local script task
+  ansible.builtin.template:
+    src: "local/{{ item.src }}"
+    dest: "{{ configure_mise_tasks_dir }}/{{ configure_mise_remote_scripts_namespace }}/{{ item.name }}"
+    owner: "{{ configure_mise_user }}"
+    group: "{{ configure_mise_user }}"
+    mode: "0755"
+  loop: "{{ configure_mise_local_scripts }}"
+  loop_control:
+    label: "{{ configure_mise_remote_scripts_namespace }}:{{ item.name }}"
+
 - name: Find task directories in the namespace
   ansible.builtin.find:
     paths: "{{ configure_mise_tasks_dir }}/{{ configure_mise_remote_scripts_namespace }}"
@@ -92,7 +120,7 @@
   register: configure_mise_existing
   when: configure_mise_prune | bool
 
-- name: Remove tasks no longer listed in configure_mise_remote_scripts
+- name: Remove tasks no longer listed in configure_mise_remote_scripts or configure_mise_local_scripts
   ansible.builtin.file:
     path: "{{ item }}"
     state: absent
@@ -100,7 +128,7 @@
     {{
       configure_mise_existing.files
       | map(attribute='path')
-      | reject('in', configure_mise_remote_scripts
+      | reject('in', (configure_mise_remote_scripts + configure_mise_local_scripts)
           | map(attribute='name')
           | map('regex_replace', '^', configure_mise_tasks_dir ~ '/' ~ configure_mise_remote_scripts_namespace ~ '/')
           | list)

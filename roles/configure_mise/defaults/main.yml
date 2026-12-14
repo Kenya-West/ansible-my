@@ -29,5 +29,23 @@ configure_mise_remote_scripts:
 # Default cache lifetime when an entry has no ttl_days
 configure_mise_remote_scripts_ttl_days: 7
 
+# Local scripts shipped with this role (templates/local/<src>), no download.
+# Each entry becomes `mise run <namespace>:<name> [args]`.
+configure_mise_local_scripts:
+  - name: logs
+    description: Browse ~/logs with fzf and follow the chosen log in a pager
+    src: logs.sh.j2
+
+# vps:logs settings. LOGS_DIR and LOGS_PAGER override them at run time.
+configure_mise_logs_dir: "{{ configure_mise_home }}/logs"
+# Extended regex matched against a file's basename: matches are rotated or
+# archived logs, hidden unless `-a` is given
+configure_mise_logs_rotated_regex: >-
+  \.(gz|bz2|xz|zst|lz4|zip|Z)$|\.[0-9]+$|[-_.][0-9]{8}([0-9]{2})?$|\.(old|bak)$|-[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9.-]+(-size)?\.log$
+# Lines shown in the fzf preview and kept when following with bat
+configure_mise_logs_tail_lines: 200
+# Pager order when LOGS_PAGER / -p is not given; the first one installed wins
+configure_mise_logs_pagers: [moor, bat, less]
+
 # Remove task directories in the namespace that are not listed above
 configure_mise_prune: true
