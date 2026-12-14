@@ -3,15 +3,22 @@
 {% set has = shell_tools_available | default([]) %}
 export LANG=en_US.UTF-8
 
+{# ll must always be set here: the distro's `ls -alF` breaks under eza, where
+   -F is --classify [WHEN] and swallows the path that follows it. #}
 {% if 'eza' in has %}
-alias ls='eza --icons'
-{% endif %}
-alias l='ls -l'
-alias la='ls -a'
-{% if 'eza' in has %}
+alias ls='eza --icons=auto'
+alias l='ls --long'
+alias ll='ls --long --all --classify=auto'
+alias la='ls --all'
 alias lt='ls --tree'
-{% elif 'tree' in has %}
+{% else %}
+{# GNU ls has no --long, and before coreutils 9 no --classify=WHEN #}
+alias l='ls -l'
+alias ll='ls -l --all --classify'
+alias la='ls --all'
+{% if 'tree' in has %}
 alias lt='tree'
+{% endif %}
 {% endif %}
 {% if 'docker' in has %}
 
