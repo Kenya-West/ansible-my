@@ -33,40 +33,8 @@
   register: eget_github_token_check
   failed_when: eget_github_token_check.rc != 0 or eget_github_token_check.stdout == ""
 
-- name: Ensure eget config directory exists
-  ansible.builtin.file:
-    path: "{{ eget_config_location | dirname }}"
-    state: directory
-    mode: "0755"
-
-- name: Ensure eget config directory ownership and rights are correct (recursively)
-  become: true
-  become_user: root
-  ansible.builtin.file:
-    path: "{{ eget_config_location | dirname }}"
-    owner: "{{ standard_user }}"
-    group: "{{ standard_user }}"
-    mode: "0755"
-    recurse: true
-
-- name: Prepare eget state of {{ standard_user }}
-  ansible.builtin.include_role:
-    name: install_eget_inherelab
-    tasks_from: prepare_user_state.yml
-
-- name: Template eget config
-  become: true
-  become_user: "{{ standard_user }}"
-  ansible.builtin.template:
-    src: templates/config/eget.toml.j2
-    dest: "{{ eget_config_location }}"
-    mode: "0755"
-
-- name: Ensure eget config exists
-  ansible.builtin.stat:
-    path: "{{ eget_config_location }}"
-  register: eget_config_stat
-  failed_when: not eget_config_stat.stat.exists
+- name: Write eget config
+  ansible.builtin.include_tasks: config.yml
 
 - name: Ensure eget installed.toml exist for user {{ standard_user }}
   become: true

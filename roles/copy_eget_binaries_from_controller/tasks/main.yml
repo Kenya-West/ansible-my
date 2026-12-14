@@ -308,3 +308,9 @@
     permissions: rx
     state: present
     recursive: true
+
+- name: Write the host's eget config, as install_packages_eget_inherelab does
+  ansible.builtin.include_role:
+    name: install_packages_eget_inherelab
+    tasks_from: config.yml
+  when: eget_write_host_config | bool

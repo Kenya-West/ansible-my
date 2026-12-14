@@ -23,6 +23,7 @@
         packages_binary_list:
           - repo: "{{ ufw_docker_automated_repo }}"
         eget_host_bin_dir: "{{ ufw_docker_bin_dir }}"
+        eget_write_host_config: false
       tags:
         - install_binaries
 
