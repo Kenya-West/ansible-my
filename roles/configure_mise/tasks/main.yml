@@ -8,9 +8,11 @@
       - item.name != 'refresh'
       - item.url is defined
       - item.url is match('^https://')
+      - item.default_args is not defined or (item.default_args is sequence and item.default_args is not string)
     fail_msg: >-
       configure_mise_remote_scripts entries need a name of [A-Za-z0-9_-]
-      (not "refresh") and an https:// url; got {{ item }}
+      (not "refresh"), an https:// url and, if set, a list as default_args;
+      got {{ item }}
     quiet: true
   loop: "{{ configure_mise_remote_scripts }}"
   loop_control:
@@ -83,6 +85,9 @@
     mode: "0755"
   vars:
     configure_mise_refresh_only: false
+    configure_mise_args: "{{ item.default_args | default([]) }}"
+    configure_mise_description_suffix: >-
+      {{ '(' ~ item.default_args | join(' ') ~ ')' if item.default_args | default([]) else '' }}
   loop: "{{ configure_mise_remote_scripts }}"
   loop_control:
     label: "{{ configure_mise_remote_scripts_namespace }}:{{ item.name }}"
@@ -96,9 +101,36 @@
     mode: "0755"
   vars:
     configure_mise_refresh_only: true
+    configure_mise_args: []
+    configure_mise_description_suffix: (force re-download only)
   loop: "{{ configure_mise_remote_scripts }}"
   loop_control:
     label: "{{ configure_mise_remote_scripts_namespace }}:{{ item.name }}:refresh"
+
+- name: Deploy the task without default flags for scripts that have them
+  ansible.builtin.template:
+    src: remote_script_task.sh.j2
+    dest: "{{ configure_mise_tasks_dir }}/{{ configure_mise_remote_scripts_namespace }}/{{ item.name }}/custom"
+    owner: "{{ configure_mise_user }}"
+    group: "{{ configure_mise_user }}"
+    mode: "0755"
+  vars:
+    configure_mise_refresh_only: false
+    configure_mise_args: []
+    configure_mise_description_suffix: (no default flags)
+  loop: "{{ configure_mise_remote_scripts }}"
+  loop_control:
+    label: "{{ configure_mise_remote_scripts_namespace }}:{{ item.name }}:custom"
+  when: item.default_args | default([]) | length > 0
+
+- name: Remove the custom task of scripts without default flags
+  ansible.builtin.file:
+    path: "{{ configure_mise_tasks_dir }}/{{ configure_mise_remote_scripts_namespace }}/{{ item.name }}/custom"
+    state: absent
+  loop: "{{ configure_mise_remote_scripts }}"
+  loop_control:
+    label: "{{ configure_mise_remote_scripts_namespace }}:{{ item.name }}:custom"
+  when: item.default_args | default([]) | length == 0
 
 # A plain file (no directory) is the task <namespace>:<name>
 - name: Deploy each local script task

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-#MISE description={{ (item.description | default('Run ' ~ item.url) ~ (' (force re-download only)' if configure_mise_refresh_only else '')) | to_json }}
+#MISE description={{ ((item.description | default('Run ' ~ item.url)) ~ ' ' ~ configure_mise_description_suffix) | trim | to_json }}
 #MISE dir="{{ '{{cwd}}' }}"
 #MISE raw=true
 #MISE quiet=true
@@ -12,6 +12,7 @@ url={{ item.url | quote }}
 filename={{ (item.filename | default(item.url | urlsplit('path') | basename)) | quote }}
 ttl_seconds={{ ((item.ttl_days | default(configure_mise_remote_scripts_ttl_days)) | float * 86400) | int }}
 refresh_only={{ configure_mise_refresh_only | bool | lower }}
+default_args=({{ configure_mise_args | map('quote') | join(' ') }})
 {% raw %}
 cache_dir="${XDG_CACHE_HOME:-$HOME/.cache}/mise-remote-scripts/${task_name//:/-}"
 script="$cache_dir/$filename"
@@ -73,5 +74,5 @@ if [[ "$refresh_only" == true ]]; then
     exit 0
 fi
 
-exec bash -- "$script" "$@"
+exec bash -- "$script" "${default_args[@]}" "$@"
 {% endraw %}

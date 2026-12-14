@@ -15,6 +15,9 @@ configure_mise_remote_scripts_namespace: vps
 # Remote scripts exposed as cached mise tasks. Each entry produces:
 #   mise run <namespace>:<name> [args]   run the cached copy, re-download after ttl_days
 #   mise run <namespace>:<name>:refresh  force a fresh download, do not run
+# With default_args, <namespace>:<name> always passes them (before any args of
+# yours) and one more task runs the script without them:
+#   mise run <namespace>:<name>:custom [args]
 # MISE_REMOTE_REFRESH=1 before the first one re-downloads and then runs.
 configure_mise_remote_scripts:
   - name: dotenv-mask
@@ -25,6 +28,8 @@ configure_mise_remote_scripts:
     description: Dump the cleaned Xray config of the Remnawave node container (cached Gist script)
     url: https://gist.github.com/Kenya-West/7f87b991028d904c59cc1332963c033a/raw/remnawave-node-config-get.sh
     ttl_days: 7
+    # redact secrets, print only the JSON
+    default_args: ["-r", "-q"]
 
 # Default cache lifetime when an entry has no ttl_days
 configure_mise_remote_scripts_ttl_days: 7

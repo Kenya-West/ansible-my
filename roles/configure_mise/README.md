@@ -16,6 +16,15 @@ Each entry of `configure_mise_remote_scripts` becomes two tasks in the
 | `MISE_REMOTE_REFRESH=1 mise run vps:dotenv-mask [args]` | download a fresh copy, then run it |
 | `mise run vps:dotenv-mask:refresh` | download a fresh copy only |
 
+An entry with `default_args` always passes those flags, followed by any you
+type, and gets one more task that passes only what you type:
+
+| Command | Effect |
+| --- | --- |
+| `mise run vps:remnaconf` | `-r -q`: secrets redacted, only the JSON |
+| `mise run vps:remnaconf -o config.json` | `-r -q -o config.json` |
+| `mise run vps:remnaconf:custom [args]` | no default flags: **unredacted** unless you pass `-r` |
+
 Arguments, stdin and the current directory pass through to the script
 (`raw=true`, `dir="{{cwd}}"`), so `mise run vps:dotenv-mask -f .env.prod`
 behaves like `curl … | bash -s -- -f .env.prod`. Use `mise run vps:dotenv-mask -- --help`
@@ -38,6 +47,7 @@ configure_mise_remote_scripts:
     url: https://gist.github.com/<user>/<id>/raw/dotenv-mask-output.sh
     ttl_days: 7                  # optional, configure_mise_remote_scripts_ttl_days
     filename: script.sh          # optional, defaults to the URL basename
+    default_args: ["-r", "-q"]   # optional, adds the <name>:custom task
 ```
 
 ## Local scripts
