@@ -47,16 +47,10 @@ packages_binary_list_essentials:
   - repo: bensadeh/tailspin
     bin_name: tspin
   - repo: tomnomnom/gron
-  - repo: PaulJuliusMartinez/jless
   - repo: Canop/broot
     file: "x86_64-unknown-linux-gnu/broot"
     bin_name: broot
   - repo: extrawurst/gitui
-  - repo: solidiquis/erdtree
-    assets:
-      - musl
-    file: erd
-    bin_name: erd
   - repo: fioncat/otree
   - repo: ajeetdsouza/zoxide
   - repo: veeso/termscp
@@ -84,9 +78,6 @@ packages_binary_list_essentials:
   - repo: wzv5/pping
   - repo: https://downloads.rclone.org/rclone-current-linux-amd64.zip
     bin_name: rclone
-  - repo: vet-run/vet
-    assets:
-      - vet
   - repo: matheus-git/systemd-manager-tui
     assets:
       - systemd-manager-tui
