@@ -57,19 +57,15 @@
     - update_executable
 - name: "Install binary using eget"
   ansible.builtin.include_role:
-    name: install_packages_binary
+    name: install_packages_eget_inherelab
+    tasks_from: single.yml
     apply:
       tags:
         - never
         - update_image_hard
         - update_executable
   vars:
-    packages_binary_list:
-      - "{{ binary_pkg }}"
-  args:
-    apply:
-      become: true
-      become_user: root
+    eget_single_package: "{{ binary_pkg }}"
   tags:
     - never
     - update_image_hard

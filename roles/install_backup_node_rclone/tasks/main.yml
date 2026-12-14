@@ -67,15 +67,10 @@
                        | first }}"
     - name: "Install rclone using eget"
       ansible.builtin.include_role:
-        name: install_packages_binary
+        name: install_packages_eget_inherelab
+        tasks_from: single.yml
       vars:
-        # now pass in a one-element list, so we don’t shadow the original
-        packages_binary_list:
-          - "{{ rclone_pkg }}"
-      args:
-        apply:
-          become: true
-          become_user: root
+        eget_single_package: "{{ rclone_pkg }}"
 
 - name: "Create non-existent parent directories for {{ dest_path_full }}"
   ansible.builtin.include_role:
