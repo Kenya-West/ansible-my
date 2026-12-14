@@ -5,7 +5,6 @@ vpn_caddy:
     paths:
       frps: "{{ vpn_caddy.project.root }}/frps"
       remna: "{{ vpn_caddy.project.root }}/remna"
-      tblocker: "{{ vpn_caddy.project.root }}/tblocker"
       zapret: "{{ vpn_caddy.project.root }}/zapret"
       wg: "{{ vpn_caddy.project.root }}/wg"
       microwarp: "{{ vpn_caddy.project.root }}/microwarp"
