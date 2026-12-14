@@ -2,7 +2,6 @@
 # eget_skip_installed_packages: true
 
 packages_binary_timeout: 60
-packages_binary_concurrent_batch_size: 25
 packages_binary_list_required:
   - repo: mikefarah/yq
     assets:
