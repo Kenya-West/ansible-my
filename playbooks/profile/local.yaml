@@ -1,6 +1,8 @@
 ---
 # Step 3: Base packages and configuration
 - import_playbook: ../base/packages.yaml
+- import_playbook: ../base/packages_extrepo.yaml
+- import_playbook: ../base/packages_ppa.yaml
 - import_playbook: ../base/eget.yaml
 - import_playbook: ../base/packages_eget_inherelab.yaml
 - import_playbook: ../base/debget.yaml
@@ -10,11 +12,14 @@
 - import_playbook: ../base/docker.yaml
 - import_playbook: ../base/docker_mirrors.yaml
 - import_playbook: ../base/docker_prune_timer.yaml
+- import_playbook: ../base/topgrade_timer.yaml
+- import_playbook: ../base/unattended_upgrades.yaml
 - import_playbook: ../base/ohmyposh.yaml
 - import_playbook: ../base/bash_default.yaml
 - import_playbook: ../base/bash.yaml
 - import_playbook: ../base/powershell_modules.yaml
 - import_playbook: ../base/powershell_profile.yaml
+- import_playbook: ../base/mise.yaml
 - import_playbook: ../base/editor.yaml
 - import_playbook: ../base/doas.yaml
 - import_playbook: ../base/micro.yaml

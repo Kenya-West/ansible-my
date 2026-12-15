@@ -1,0 +1,4 @@
+// Managed by Ansible: package lists still refresh via apt-daily, upgrades are run by
+// {{ unattended_upgrades_unit_prefix }}-daily/-reboot timers.
+APT::Periodic::Update-Package-Lists "1";
+APT::Periodic::Unattended-Upgrade "0";

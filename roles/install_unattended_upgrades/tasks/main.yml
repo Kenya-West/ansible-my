@@ -1,0 +1,185 @@
+---
+# tasks file for roles/install_unattended_upgrades
+- name: Check OS family
+  ansible.builtin.assert:
+    that: ansible_facts['os_family'] == 'Debian'
+    fail_msg: "unattended-upgrades is only supported on Debian-family hosts."
+  when: role_state == 'present'
+
+- name: Install unattended-upgrades
+  ansible.builtin.apt:
+    name: unattended-upgrades
+    state: present
+    update_cache: true
+    cache_valid_time: 3600
+  when: role_state == 'present'
+
+- name: Check that unattended-upgrade binary exists
+  ansible.builtin.stat:
+    path: "{{ unattended_upgrades_binary_path }}"
+  register: unattended_upgrades_bin
+  when: role_state == 'present'
+
+- name: Fail if unattended-upgrade is missing
+  ansible.builtin.assert:
+    that: unattended_upgrades_bin.stat.exists
+    fail_msg: "{{ unattended_upgrades_binary_path }} not found after installing unattended-upgrades."
+  when: role_state == 'present'
+
+- name: Check systemd supports timezones in OnCalendar
+  ansible.builtin.command: >-
+    systemd-analyze calendar
+    '{{ unattended_upgrades_reboot_day }} *-*-* {{ unattended_upgrades_time }} {{ unattended_upgrades_timezone }}'
+  register: unattended_upgrades_calendar_reboot
+  changed_when: false
+  when: role_state == 'present'
+
+- name: Check daily OnCalendar expression
+  ansible.builtin.command: >-
+    systemd-analyze calendar
+    '{{ unattended_upgrades_daily_days }} *-*-* {{ unattended_upgrades_time }} {{ unattended_upgrades_timezone }}'
+  changed_when: false
+  when: role_state == 'present'
+
+- name: Write unattended-upgrades config
+  ansible.builtin.template:
+    src: 52ansible-unattended-upgrades.j2
+    dest: /etc/apt/apt.conf.d/52ansible-unattended-upgrades
+    owner: root
+    group: root
+    mode: "0644"
+  when: role_state == 'present'
+
+- name: Write per-run apt config files
+  ansible.builtin.template:
+    src: "uu-{{ item }}.j2"
+    dest: "/etc/apt/{{ unattended_upgrades_unit_prefix }}-{{ item }}"
+    owner: root
+    group: root
+    mode: "0644"
+  loop:
+    - daily.conf
+    - reboot.conf
+  when: role_state == 'present'
+
+- name: Disable stock periodic unattended-upgrade run
+  ansible.builtin.template:
+    src: 20auto-upgrades.j2
+    dest: /etc/apt/apt.conf.d/20auto-upgrades
+    owner: root
+    group: root
+    mode: "0644"
+  when: role_state == 'present'
+
+- name: Validate config with a dry run
+  ansible.builtin.command: "{{ unattended_upgrades_binary_path }} --dry-run"
+  register: unattended_upgrades_dry_run
+  changed_when: false
+  when: role_state == 'present'
+
+- name: Remove unattended-upgrades config
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: absent
+  loop:
+    - /etc/apt/apt.conf.d/52ansible-unattended-upgrades
+    - "/etc/apt/{{ unattended_upgrades_unit_prefix }}-daily.conf"
+    - "/etc/apt/{{ unattended_upgrades_unit_prefix }}-reboot.conf"
+  when: role_state == 'absent'
+
+- name: Restore stock periodic unattended-upgrade run
+  ansible.builtin.copy:
+    dest: /etc/apt/apt.conf.d/20auto-upgrades
+    content: |
+      APT::Periodic::Update-Package-Lists "1";
+      APT::Periodic::Unattended-Upgrade "1";
+    owner: root
+    group: root
+    mode: "0644"
+  when: role_state == 'absent'
+
+- name: Reconcile unattended-upgrades services and timers
+  ansible.builtin.include_role:
+    name: kwtoolset/systemd_timer
+  vars:
+    uu_common_env:
+      - "DEBIAN_FRONTEND=noninteractive"
+      - "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+    systemd_timer_state: "{{ role_state }}"
+    systemd_timer_units:
+      - name: "{{ unattended_upgrades_unit_prefix }}-daily"
+        type: service
+        scope: system
+        user: root
+        path: "{{ unattended_upgrades_systemd_unit_path }}"
+        manage_state: false
+        enabled: false
+        Unit:
+          Description: "Daily unattended upgrades (no reboot, reboot-needing packages held back)"
+          Documentation: "man:unattended-upgrade(8)"
+          Wants: network-online.target
+          After: "network-online.target apt-daily.service apt-daily-upgrade.service"
+          ConditionPathExists: "{{ unattended_upgrades_binary_path }}"
+        Service:
+          Type: oneshot
+          SyslogIdentifier: "{{ unattended_upgrades_unit_prefix }}-daily"
+          User: root
+          Environment: "{{ uu_common_env + ['APT_CONFIG=/etc/apt/' ~ unattended_upgrades_unit_prefix ~ '-daily.conf'] }}"
+          ExecStartPre: "/usr/bin/apt-get update -qq"
+          ExecStart: "{{ unattended_upgrades_binary_path }}"
+          TimeoutStartSec: "{{ unattended_upgrades_timeout }}"
+          KillMode: process
+      - name: "{{ unattended_upgrades_unit_prefix }}-daily"
+        type: timer
+        scope: system
+        user: root
+        path: "{{ unattended_upgrades_systemd_unit_path }}"
+        enabled: "{{ unattended_upgrades_enabled | bool }}"
+        state: "{{ 'started' if unattended_upgrades_enabled | bool else 'stopped' }}"
+        Unit:
+          Description: "Schedule daily unattended upgrades"
+        Timer:
+          Unit: "{{ unattended_upgrades_unit_prefix }}-daily.service"
+          OnCalendar: "{{ unattended_upgrades_daily_days }} *-*-* {{ unattended_upgrades_time }} {{ unattended_upgrades_timezone }}"
+          RandomizedDelaySec: "{{ unattended_upgrades_randomized_delay }}"
+          Persistent: "true"
+        Install:
+          WantedBy: timers.target
+      - name: "{{ unattended_upgrades_unit_prefix }}-reboot"
+        type: service
+        scope: system
+        user: root
+        path: "{{ unattended_upgrades_systemd_unit_path }}"
+        manage_state: false
+        enabled: false
+        Unit:
+          Description: "Weekly unattended upgrades (all packages, reboots if required)"
+          Documentation: "man:unattended-upgrade(8)"
+          Wants: network-online.target
+          After: "network-online.target apt-daily.service apt-daily-upgrade.service"
+          ConditionPathExists: "{{ unattended_upgrades_binary_path }}"
+        Service:
+          Type: oneshot
+          SyslogIdentifier: "{{ unattended_upgrades_unit_prefix }}-reboot"
+          User: root
+          Environment: "{{ uu_common_env + ['APT_CONFIG=/etc/apt/' ~ unattended_upgrades_unit_prefix ~ '-reboot.conf'] }}"
+          ExecStartPre: "/usr/bin/apt-get update -qq"
+          ExecStart: "{{ unattended_upgrades_binary_path }}"
+          TimeoutStartSec: "{{ unattended_upgrades_timeout }}"
+          KillMode: process
+      - name: "{{ unattended_upgrades_unit_prefix }}-reboot"
+        type: timer
+        scope: system
+        user: root
+        path: "{{ unattended_upgrades_systemd_unit_path }}"
+        enabled: "{{ unattended_upgrades_enabled | bool }}"
+        state: "{{ 'started' if unattended_upgrades_enabled | bool else 'stopped' }}"
+        Unit:
+          Description: "Schedule weekly unattended upgrades with reboot"
+        Timer:
+          Unit: "{{ unattended_upgrades_unit_prefix }}-reboot.service"
+          OnCalendar: "{{ unattended_upgrades_reboot_day }} *-*-* {{ unattended_upgrades_time }} {{ unattended_upgrades_timezone }}"
+          RandomizedDelaySec: "{{ unattended_upgrades_randomized_delay }}"
+          Persistent: "true"
+        Install:
+          WantedBy: timers.target

@@ -1,0 +1,17 @@
+---
+# Overrides for the panel tiers. Defaults are in
+# roles/configure_remnawave_panel_generate_setup/defaults/main.yml; see the role
+# README for the tier model and settings.
+#
+# The tiers themselves are vpn_tiers (group_vars/all/0_defaults/tiers.yaml),
+# and every node says which it is for in vpn_node_tiers.
+#
+# Empty turns tiers off: no tier squad, every inbound for everyone.
+vpn_server_remnawave_tiers: "{{ vpn_tiers | default([]) }}"
+
+# A line of tier squads per location of this panel's nodes, for reverse users,
+# named by vpn_tiers_reverse.title ({name}, {title}, {code}, {geo}). Their tag
+# is TIER:<NAME>:REVERSE_<CODE>, so a new name renames them in place, and the
+# line of a location whose last node is gone is retired like a tier.
+vpn_server_remnawave_tiers_reverse: "{{ vpn_tiers_reverse.enabled | default(true) }}"
+vpn_server_remnawave_tiers_reverse_squad_name: "{{ vpn_tiers_reverse.title | default('{title}-Reverse-{code}') }}"

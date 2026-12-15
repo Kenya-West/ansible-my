@@ -1,0 +1,7 @@
+---
+# Waiting for a host to come back after the bootstrap reboot
+# (playbooks/profile/bootstrap*.yaml). The first connection attempt happens
+# after the initial delay, then every `sleep` seconds until `timeout` runs out.
+reconnect_initial_delay: 45
+reconnect_sleep: 10
+reconnect_timeout: 180

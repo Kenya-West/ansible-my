@@ -4,7 +4,7 @@
 #   - every domain on an Xray base domain of the panel
 #     (vpn_server_remnawave_node_base_domains.xray, host_vars/<panel>/0_all/1_domains.yaml)
 #     out of domains_keys.<vpn_server_remnawave_hosts_node_manage_key>
-#     (domains_keys.remna_node, group_vars/vpn_caddy/domain_generator.yaml) of
+#     (domains_keys.remna_node, group_vars/vpn_node/domain_generator.yaml) of
 #     every node whose panel is this host (vpn_server_remnawave_snippets_nodes,
 #     snippets.yaml) - the addresses of every generated Remnawave Host, direct
 #     and chain, are among them;

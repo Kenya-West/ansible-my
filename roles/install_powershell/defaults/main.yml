@@ -1,0 +1,11 @@
+---
+# defaults file for roles/install_powershell
+
+# PowerShell release to install and hold, e.g. "v7.6.10". Empty: nothing is done
+# here, and deb-get installs the latest release (roles/install_packages_deb).
+powershell_version: ""
+
+# Used on x86_64 hosts whose CPU is below x86-64-v2 (no SSE4.1, SSE4.2 or
+# POPCNT), unless powershell_version is set. PowerShell 7.7 (.NET 11) does not
+# start there; 7.6 LTS (.NET 10) does.
+powershell_version_without_x86_64_v2: "v7.6.10"

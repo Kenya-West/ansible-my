@@ -428,6 +428,100 @@ class BillingSyncTests(unittest.TestCase):
             self.assertFalse(result['changed'])
             self.assertEqual(api.writes(), [])
 
+    def hostvds_catalog(self, **credentials):
+        creds = {'username': 'hostvds-user', 'password': 'PRIVATE-PASSWORD',
+                 'email': 'owner@example.test', 'web_password': 'PRIVATE-WEB'}
+        creds.update(credentials)
+        return {'vendor': {'name': 'Vendor', 'accounts': {'main': {
+            'postpaid': False, 'infra_billing': {'label': None}, 'connection': {
+                'type': 'api', 'driver': 'hostvds', 'api_url': 'https://hostvds.com/',
+                'credentials': {k: v for k, v in creds.items() if v is not None}}}}}}
+
+    def hostvds_row(self, **account):
+        row = {'uuid': ACCOUNT, 'label': None, 'isEnabled': True, 'isPostpaid': False,
+               'baseUrl': 'https://hostvds.com', 'username': 'hostvds-user',
+               'email': 'owner@example.test', 'hasPassword': True, 'hasWebPassword': True}
+        row.update(account)
+        return provider(kind='hostvds', accounts=[row])
+
+    def test_hostvds_account_is_created_with_website_sign_in(self):
+        api = FakeAPI()
+        result = self.run_action(params(catalog=self.hostvds_catalog(), sync_all_accounts=False), api)
+        self.assertEqual(api.writes(), [('POST', '/providers', {
+            'name': 'Vendor', 'kind': 'hostvds', 'account': {
+                'isPostpaid': False, 'baseUrl': 'https://hostvds.com', 'username': 'hostvds-user',
+                'password': 'PRIVATE-PASSWORD', 'email': 'owner@example.test',
+                'webPassword': 'PRIVATE-WEB'}})])
+        self.assertNotIn('PRIVATE', json.dumps(result))
+
+    def test_hostvds_stored_secrets_are_kept_and_missing_web_password_is_added(self):
+        p = params(catalog=self.hostvds_catalog(), sync_all_accounts=False)
+        api = FakeAPI(providers=[self.hostvds_row()])
+        self.assertFalse(self.run_action(p, api)['changed'])
+        self.assertEqual(api.writes(), [])
+        api = FakeAPI(providers=[self.hostvds_row(email=None, hasWebPassword=False)])
+        self.run_action(p, api)
+        self.assertEqual(api.writes(), [('PATCH', '/provider-accounts/' + ACCOUNT,
+                                         {'email': 'owner@example.test', 'webPassword': 'PRIVATE-WEB'})])
+
+    def test_hostvds_website_sign_in_is_optional_but_complete(self):
+        api = FakeAPI()
+        self.run_action(params(catalog=self.hostvds_catalog(email=None, web_password=None),
+                               sync_all_accounts=False), api)
+        self.assertNotIn('webPassword', api.writes()[0][2]['account'])
+        for credentials in ({'email': None}, {'web_password': None},
+                            {'email': None, 'web_password': None, 'totp_secret': 'PRIVATE-SEED'}):
+            api = FakeAPI()
+            with self.assertRaisesRegex(AnsibleActionFail, 'vendor/main'):
+                self.run_action(params(catalog=self.hostvds_catalog(**credentials)), api)
+            self.assertEqual(api.writes(), [])
+
+    def test_website_sign_in_keys_are_refused_for_other_drivers(self):
+        catalog = self.hostvds_catalog()
+        catalog['vendor']['accounts']['main']['connection']['driver'] = 'billmgr'
+        with self.assertRaisesRegex(AnsibleActionFail, 'only by driver hostvds'):
+            self.run_action(params(catalog=catalog), FakeAPI())
+
+    def test_unsupported_credential_key_names_account_and_supported_spelling(self):
+        catalog = self.hostvds_catalog(secretKey='PRIVATE-KEY', **{'PRIVATE-NAME': 'x'})
+        with self.assertRaises(AnsibleActionFail) as failure:
+            self.run_action(params(catalog=catalog), FakeAPI())
+        message = failure.exception.result['public_error']
+        self.assertIn('vendor/main', message)
+        self.assertIn('use secret_key instead of secretKey', message)
+        self.assertNotIn('PRIVATE', message)
+
+    def test_hostvds_brand_url_is_checked_before_any_request(self):
+        catalog = self.hostvds_catalog()
+        catalog['vendor']['accounts']['main']['connection']['api_url'] = 'https://other.example'
+        api = FakeAPI()
+        with self.assertRaisesRegex(AnsibleActionFail, 'vendor/main.*api_url must be'):
+            self.run_action(params(catalog=catalog), api, check=True)
+        self.assertEqual(api.calls, [])
+
+    def test_rejected_create_names_the_account_without_request_data(self):
+        api = FakeAPI()
+
+        def reject(url, method, data, **kwargs):
+            if method == 'POST':
+                raise ValueError('PRIVATE-BODY')
+            return api(url, method, data, **kwargs)
+
+        with self.assertRaises(AnsibleActionFail) as failure:
+            self.run_action(params(catalog=self.hostvds_catalog()), reject)
+        message = failure.exception.result['public_error']
+        self.assertIn('POST /providers for Provider/account vendor/main (hostvds)', message)
+        self.assertNotIn('PRIVATE', message)
+
+    def test_new_connector_kinds_require_their_creation_credentials(self):
+        require = billing.require_create_credentials
+        for kind in ('netangels', 'hostup', 'datapacket', 'gcore', 'nodehost', 'ishosting'):
+            require(kind, {'token': 'x'})
+        require('tubehosting', {'username': 'x', 'password': 'x'})
+        require('aws', {'token': 'x', 'secretKey': 'x'})
+        with self.assertRaisesRegex(ValueError, 'secretKey'):
+            require('aws', {'token': 'x'})
+
 
 class CatalogIdentityTests(unittest.TestCase):
     """infra-billing identities declared inside the infra_providers catalog."""

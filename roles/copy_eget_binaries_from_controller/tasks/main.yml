@@ -60,12 +60,24 @@
   delegate_to: localhost
   run_once: true
 
+# eget's record of the download, which becomes the host's installed.toml. Caches
+# made before it was kept here lack it: they count as a miss for the host
+# state, once.
+- name: Check the cached eget installed.toml
+  become: false
+  ansible.builtin.stat:
+    path: "{{ eget_cache_dir_result.path }}/installed.toml"
+  register: eget_cache_installed
+  delegate_to: localhost
+  run_once: true
+
 - name: Decide whether the eget cache can be used
   ansible.builtin.set_fact:
     eget_cache_dir: "{{ eget_cache_dir_result.path }}"
     eget_cache_hit: >-
       {{ not (eget_cache_refresh | bool)
          and eget_cache_marker.stat.exists
+         and (eget_cache_installed.stat.exists or not (eget_write_host_config | bool))
          and (now().timestamp() - eget_cache_marker.stat.mtime)
              < (eget_cache_max_age_days | int) * 86400 }}
 
@@ -93,6 +105,7 @@
       loop:
         - .complete
         - binaries
+        - installed.toml
 
     - name: Ensure the cache has a binaries directory
       ansible.builtin.file:
@@ -157,7 +170,12 @@
         EGET_GITHUB_TOKEN: "{{ eget_github_token_check.stdout }}"
         NO_COLOR: "1"
       ansible.builtin.shell:
+        # eget records installs in $HOME/.config/eget/installed.toml whatever
+        # EGET_CONFIG says: a throwaway HOME keeps the controller user's own
+        # file free of cache paths. Exported here and not in `environment`, which
+        # would also move the async job files.
         cmd: |
+          export HOME={{ eget_temp_dir.path | quote }}
           attempt=1
           while [ "$attempt" -le {{ eget_install_attempts | int }} ]; do
             timeout -k 10 {{ eget_install_attempt_timeout | int }} {{ eget_temp_dir.path }}/eget install --all --retries {{ eget_install_retries }} && exit 0
@@ -199,6 +217,16 @@
       ansible.builtin.async_status:
         jid: "{{ eget_install_job.ansible_job_id }}"
         mode: cleanup
+
+    # Kept next to binaries/, not in it: the sync must not copy it. Its paths
+    # are the cache's; tasks/host_eget_state.yml turns them into the host's.
+    - name: Keep eget's installed.toml in the cache
+      ansible.builtin.copy:
+        src: "{{ eget_temp_dir.path }}/.config/eget/installed.toml"
+        dest: "{{ eget_cache_dir }}/installed.toml"
+        remote_src: true
+        mode: "0644"
+      when: (eget_install_result.rc | default(1)) == 0
 
     - name: Remove temporary directory
       ansible.builtin.file:
@@ -303,3 +331,7 @@
     permissions: rx
     state: present
     recursive: true
+
+- name: Leave the host with the eget config and installed.toml of these packages
+  ansible.builtin.include_tasks: host_eget_state.yml
+  when: eget_write_host_config | bool

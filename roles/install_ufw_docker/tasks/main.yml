@@ -127,6 +127,7 @@
   vars:
     packages_binary_list: "{{ ufw_docker_binaries_missing }}"
     eget_host_bin_dir: "{{ ufw_docker_bin_dir }}"
+    eget_write_host_config: false
   when:
     - not ansible_check_mode
     - ufw_docker_binaries_missing | length > 0

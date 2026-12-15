@@ -27,6 +27,22 @@ infra_providers: {}
 #       uuid: ...          # adopt a provider whose live display name differs
 #       name: "Vendor: me" # API display name; default is name above
 #
+#   # HostVDS: OpenStack user from the panel's API tab, optional website sign-in.
+#   hostvds:
+#     name: HostVDS
+#     login_url: https://hostvds.com/control
+#     accounts:
+#       main:
+#         connection:
+#           type: api
+#           driver: hostvds
+#           api_url: https://hostvds.com  # or https://cloudcore.ru
+#           credentials:
+#             username: "{{ vault_hostvds_openstack_username }}"
+#             password: "{{ vault_hostvds_openstack_password }}"
+#             email: "{{ vault_hostvds_email }}"                # with web_password,
+#             web_password: "{{ vault_hostvds_web_password }}"  # for balance/payments
+#
 #   # One vendor split into several infra-billing providers (one per account):
 #   registrar:
 #     name: Registrar

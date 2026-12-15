@@ -1,7 +1,46 @@
 ---
+# Run with `-e bootstrap_user=root --ask-pass` for a fresh VPS. Do NOT pass
+# `-e ansible_user=...`: extra vars beat set_fact, so the switch below would
+# never happen.
+
+# Step 0: Connect as the bootstrap user (e.g. root + password) if one was given
+- hosts: all
+  gather_facts: false
+  tasks:
+    - name: Use bootstrap user for the initial connection
+      ansible.builtin.set_fact:
+        ansible_user: "{{ bootstrap_user }}"
+      when: bootstrap_user is defined
+
+    - name: Refuse an ansible_user forced with -e
+      ansible.builtin.assert:
+        that:
+          - ansible_user == (bootstrap_user | default(standard_user))
+        fail_msg: >-
+          ansible_user is '{{ ansible_user }}', expected
+          '{{ bootstrap_user | default(standard_user) }}'. Do not pass
+          -e ansible_user=...; use -e bootstrap_user=root --ask-pass for a fresh VPS.
+        quiet: true
+
 # Step 1: Bootstrap VPS preparation
 - import_playbook: ../bootstrap/users.yaml
 - import_playbook: ../bootstrap/keys.yaml
+
+# Switch to standard_user + key before password auth gets disabled, so a broken
+# key fails here while root/password still works
+- hosts: all
+  gather_facts: false
+  tasks:
+    - name: Switch connection to the standard user
+      ansible.builtin.set_fact:
+        ansible_user: "{{ standard_user }}"
+
+    - name: Drop the bootstrap user connection
+      ansible.builtin.meta: reset_connection
+
+    - name: Verify key login works as the standard user
+      ansible.builtin.ping:
+
 - import_playbook: ../bootstrap/ssh_ports.yaml
 - import_playbook: ../bootstrap/disable_password_auth.yaml
 - import_playbook: ../bootstrap/fail2ban.yaml
@@ -17,13 +56,21 @@
   gather_facts: false
   tasks:
     - name: Wait for system to reconnect
-      pause:
-        seconds: 60
+      ansible.builtin.wait_for_connection:
+        delay: "{{ reconnect_initial_delay | default(60) }}"
+        sleep: "{{ reconnect_sleep | default(10) }}"
+        timeout: "{{ reconnect_timeout | default(600) }}"
 
 # Step 3: Base packages and configuration
 - import_playbook: ../base/packages.yaml
   vars:
     packages_list: "{{ packages_list_required }}"
+- import_playbook: ../base/packages_extrepo.yaml
+  vars:
+    packages_extrepo_list: "{{ packages_extrepo_list_required }}"
+- import_playbook: ../base/packages_ppa.yaml
+  vars:
+    packages_ppa_list: "{{ packages_ppa_list_required }}"
 - import_playbook: ../base/eget.yaml
 - import_playbook: ../maintenance/copy_binaries_to_hosts.yaml
   vars:

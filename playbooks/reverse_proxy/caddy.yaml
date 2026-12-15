@@ -1,6 +1,6 @@
 ---
 - name: Install Caddy (Docker)
-  hosts: caddy
+  hosts: web
   become: false
   become_user: "{{ standard_user }}"
   strategy: ansible.builtin.host_pinned
@@ -8,6 +8,6 @@
   roles:
     - name: kwtoolset/resolve_host_relations
       vars:
-        resolve_host_relations_group: vpn_caddy
+        resolve_host_relations_group: web
         resolve_host_relations_component: caddy
     - install_vpn_caddy_caddy

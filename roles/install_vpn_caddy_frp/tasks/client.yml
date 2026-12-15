@@ -1,0 +1,66 @@
+---
+# One host of frps_client_group (frps_client): resolve its relations the way
+# its frpc does, and when they lead to this server, add it and its proxies.
+
+- name: Resolve the frps relation of {{ frps_client }}
+  ansible.builtin.include_role:
+    name: kwtoolset/resolve_host_relations
+    apply:
+      tags:
+        - always
+  vars:
+    resolve_host_relations_group: "{{ frps_relation_group }}"
+    resolve_host_relations_component: "{{ frps_relation_component }}"
+    resolve_host_relations_source: "{{ hostvars[frps_client].host_relations | default({}, true) }}"
+    resolve_host_relations_subject: "{{ frps_client }}"
+  tags:
+    - always
+
+# Normalized proxy:
+#   client, name, client_name (client/name, unique on this server), type,
+#   remote_port (int, none for http), expose (loopback|public|none),
+#   caddy_path (bool), basic_auth (list), custom_domains (list)
+- name: Add {{ frps_client }} and its proxies
+  ansible.builtin.set_fact:
+    frps_clients: >-
+      {{ frps_clients + [{
+           'client': frps_client,
+           'protocol': __entry.protocol | default('wss', true),
+         }] }}
+    frps_proxies: >-
+      {%- set proxies = [] -%}
+      {%- for proxy in hostvars[frps_client].proxy_client_frpc_proxies | default([], true) -%}
+      {%-   set type = proxy.type | default('tcp', true) -%}
+      {%-   set caddy_path = proxy.caddy_path | default(false) | bool -%}
+      {%-   set _ = proxies.append({
+              'client': frps_client,
+              'name': proxy.name | default('') | string,
+              'client_name': frps_client ~ '/' ~ (proxy.name | default('') | string),
+              'type': type,
+              'remote_port': (proxy.remote_port | int) if proxy.remote_port is defined and proxy.remote_port is not none else none,
+              'expose': proxy.expose | default('none' if caddy_path or type != 'tcp' else 'loopback', true),
+              'caddy_path': caddy_path,
+              'basic_auth': proxy.basic_auth | default([], true),
+              'custom_domains': proxy.custom_domains | default([], true),
+            }) -%}
+      {%- endfor -%}
+      {{ frps_proxies + proxies }}
+  vars:
+    __entry: >-
+      {{ resolve_host_relations_entries | selectattr('host', 'equalto', inventory_hostname) | first | default({}) }}
+  when: inventory_hostname in resolve_host_relations_hosts
+  tags:
+    - always
+
+- name: The frp protocol of {{ frps_client }} must be wss or tcp
+  ansible.builtin.assert:
+    that:
+      - (frps_clients | last).protocol in ['wss', 'tcp']
+    fail_msg: >-
+      host_relations.{{ frps_relation_group }}...hosts entry of {{ inventory_hostname }} in the
+      host_relations of {{ frps_client }} has `protocol: {{ (frps_clients | last).protocol }}`;
+      it is wss (default) or tcp.
+    quiet: true
+  when: inventory_hostname in resolve_host_relations_hosts
+  tags:
+    - always

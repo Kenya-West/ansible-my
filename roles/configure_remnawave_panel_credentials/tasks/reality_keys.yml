@@ -1,0 +1,102 @@
+---
+# vpn_server_remnawave_inbounds_private_keys, when missing:
+#   - adopted from the config profiles the panel already holds, by inbound tag,
+#     so the profiles, and the public keys clients have, stay as they are;
+#   - else one key the panel generates (GET /api/system/tools/x25519/generate),
+#     shared by every REALITY tag and `common`: the chain outbounds dial every
+#     inbound with the one password below.
+# vpn_server_remnawave_xray_reality_password, when missing: the public key of
+# that shared key. Computed on the controller, no call.
+#
+# Included by from_panel.yml, with its _crpc_pending.
+
+- name: Start from nothing worked out
+  ansible.builtin.set_fact:
+    _crpc_reality: {}
+    _crpc_reality_password: {}
+
+- name: Read the config profiles the panel holds
+  kenyawest.remnawave.api:
+    panel_url: "{{ crpc_api_panel.panel_url }}"
+    token: "{{ crpc_api_panel.token }}"
+    api_key: "{{ crpc_api_panel.api_key | default('') }}"
+    validate_certs: "{{ crpc_api_panel.validate_certs | default(true) }}"
+    timeout: "{{ crpc_api_panel.timeout | default(30) }}"
+    path: /api/config-profiles
+  delegate_to: localhost
+  register: _crpc_reality_profiles
+  no_log: true
+  when: _crpc_pending | selectattr('kind', 'eq', 'reality_keys') | list | length > 0
+
+- name: Have the panel generate X25519 keypairs
+  kenyawest.remnawave.api:
+    panel_url: "{{ crpc_api_panel.panel_url }}"
+    token: "{{ crpc_api_panel.token }}"
+    api_key: "{{ crpc_api_panel.api_key | default('') }}"
+    validate_certs: "{{ crpc_api_panel.validate_certs | default(true) }}"
+    timeout: "{{ crpc_api_panel.timeout | default(30) }}"
+    path: /api/system/tools/x25519/generate
+  delegate_to: localhost
+  register: _crpc_reality_keygen
+  no_log: true
+  when: _crpc_pending | selectattr('kind', 'eq', 'reality_keys') | list | length > 0
+
+- name: Work out the keys
+  ansible.builtin.set_fact:
+    _crpc_reality: >-
+      {{ vpn_server_remnawave_config_profiles_base
+         | crpc_reality_keys(_crpc_reality_profiles.response.configProfiles | default([]),
+                             _crpc_reality_keygen.response.keypairs | default([])) }}
+  no_log: true
+  when: _crpc_pending | selectattr('kind', 'eq', 'reality_keys') | list | length > 0
+
+- name: Show where the keys come from
+  ansible.builtin.debug:
+    msg: >-
+      vpn_server_remnawave_inbounds_private_keys: adopted from the panel:
+      {{ _crpc_reality.adopted | join(', ') or 'none' }}; given the one shared key, new:
+      {{ _crpc_reality.generated | join(', ') or 'none' }}.
+      {{ ('Not on the shared key, so the chain outbounds cannot reach them: '
+          ~ _crpc_reality.mismatched | join(', ') ~ '.') if _crpc_reality.mismatched else '' }}
+      {{ 'Check mode: nothing is written, and new keys are not the ones a real run writes.'
+         if ansible_check_mode and _crpc_reality.generated else '' }}
+  when: _crpc_reality.value is defined
+
+- name: Work out the password
+  ansible.builtin.set_fact:
+    _crpc_reality_password: >-
+      {{ (_crpc_reality.value if _crpc_reality.value is defined else vpn_server_remnawave_inbounds_private_keys)
+         | crpc_reality_password(vpn_server_remnawave_config_profiles_base) }}
+  no_log: true
+  when: _crpc_pending | selectattr('kind', 'eq', 'reality_password') | list | length > 0
+
+- name: Warn about inbounds the password cannot reach
+  ansible.builtin.debug:
+    msg: >-
+      vpn_server_remnawave_xray_reality_password is the public key of the key most
+      REALITY tags share; {{ _crpc_reality_password.mismatched | join(', ') }} hold
+      another one in vpn_server_remnawave_inbounds_private_keys, so the chain
+      outbounds cannot reach them. Give them the shared key.
+  when: _crpc_reality_password.mismatched | default([]) | length > 0
+
+- name: Write the REALITY keys and password back
+  ansible.builtin.include_tasks: writeback.yml
+  vars:
+    _crpc_fill: >-
+      {{ ([{'path': ['vpn_server_remnawave_inbounds_private_keys'], 'value': _crpc_reality.value,
+            'file': crpc_reality_keys_file, 'comment': crpc_reality_keys_comment}]
+          if _crpc_reality.value is defined else [])
+         + ([{'path': ['vpn_server_remnawave_xray_reality_password'],
+              'value': _crpc_reality_password.password, 'file': crpc_panel_setup_file}]
+            if _crpc_reality_password.password is defined else []) }}
+  when: not ansible_check_mode
+
+- name: Use the keys and password for the rest of the check run
+  ansible.builtin.set_fact:
+    vpn_server_remnawave_inbounds_private_keys: >-
+      {{ _crpc_reality.value if _crpc_reality.value is defined else vpn_server_remnawave_inbounds_private_keys }}
+    vpn_server_remnawave_xray_reality_password: >-
+      {{ _crpc_reality_password.password if _crpc_reality_password.password is defined
+         else vpn_server_remnawave_xray_reality_password }}
+  no_log: true
+  when: ansible_check_mode

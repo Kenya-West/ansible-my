@@ -1,9 +1,18 @@
-vpn_server_remnawave_app_secret: <jwt_auth_secret>
-vpn_server_remnawave_api_token: <jwt_api_tokens_secret>
+# Placeholders marked "filled by configure_remnawave_panel_credentials" are
+# generated or obtained from the panel by playbooks/anti_censorship/server/remna.yaml
+# (tag credentials) and written back here.
+
+# The panel's superadmin (Remnawave login, not the caddy portal).
+vpn_server_remnawave_admin_username: {{ standard_user }}
+vpn_server_remnawave_admin_password: <filled by configure_remnawave_panel_credentials>
+
+vpn_server_remnawave_app_secret: <filled by configure_remnawave_panel_credentials>
+# The panel REST API token Ansible uses.
+vpn_server_remnawave_api_token: <filled by configure_remnawave_panel_credentials>
 
 # The SECRET_KEY the panel shows for its nodes; the nodes relating to this
 # panel (host_relations) read it from here.
-vpn_server_remnawave_node_secret_key: <node_secret_key_from_panel>
+vpn_server_remnawave_node_secret_key: <filled by configure_remnawave_panel_credentials>
 
 vpn_server_remnawave_is_telegram_notifications_enabled: false
 vpn_server_remnawave_telegram_bot_token: <telegram_bot_token>
@@ -28,13 +37,13 @@ vpn_server_remnawave_webhook_url_supported_projects_paths:
       settings_var: vpn_server_remnawave_tgbot_bedolaga_settings # per-index remnawave_webhook_enabled / remnawave_webhook_path are read from it
       webhook_path: "" # fallback when the instance has no remnawave_webhook_path
 
-vpn_server_remnawave_webhook_secret_header: <token> # This secret is used to sign the webhook payload, must be exact 64 characters. Only a-z, 0-9, A-Z are allowed.
+vpn_server_remnawave_webhook_secret_header: <filled by configure_remnawave_panel_credentials> # This secret is used to sign the webhook payload, must be exact 64 characters. Only a-z, 0-9, A-Z are allowed.
 
-vpn_server_remnawave_subscription_api_token: "<api_token>" # This token is used to authenticate the subscription service, must be exact 64 characters. Only a-z, 0-9, A-Z are allowed.
+vpn_server_remnawave_subscription_api_token: <filled by configure_remnawave_panel_credentials> # The panel API token of the subscription page.
 
 vpn_server_remnawave_subscription_meta_title: "<Title of your VPN service>"
 vpn_server_remnawave_subscription_meta_description: "<Description of your VPN service>"
 
-vpn_server_remnawave_postgres_password: <postgres_password>
+vpn_server_remnawave_postgres_password: <filled by configure_remnawave_panel_credentials>
 
 vpn_server_remnawave_subscription_path: {% raw %}"{{ path_to_internal_services_predefined_full }}/sub"{% endraw +%}

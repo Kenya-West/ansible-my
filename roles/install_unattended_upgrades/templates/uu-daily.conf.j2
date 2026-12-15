@@ -1,0 +1,8 @@
+// Managed by Ansible. Loaded through APT_CONFIG by {{ unattended_upgrades_unit_prefix }}-daily.service:
+// hold back packages that need a reboot, never reboot.
+Unattended-Upgrade::Package-Blacklist {
+{% for p in unattended_upgrades_reboot_packages %}
+	"{{ p }}";
+{% endfor %}
+};
+Unattended-Upgrade::Automatic-Reboot "false";

@@ -1,6 +1,6 @@
 ---
 # defaults file for roles/configure_btop
-project_dir: "{{ general_vps_prepare.project.paths.broot | ansible.builtin.basename }}"
+project_dir: "{{ general_vps_prepare.project.paths.btop | ansible.builtin.basename }}"
 project_root_dir: "{{ general_vps_prepare.project.root }}"
 source_asset_rootpath_project: "{{ location_custom_files_path_hostname }}/{{ project_root_dir }}"
 source_asset_fullpath_project: "{{ source_asset_rootpath_project }}/{{ project_dir }}/"
@@ -17,13 +17,11 @@ dest_path_full: "{{ dest_path_root }}"
 configure_btop_remove_home_config: true
 configure_btop_template_options:
   - user: "{{ standard_user }}"
-    path: "/home/{{ standard_user }}/snap/btop/current/.config/btop"
     become: true
     become_user: "{{ standard_user }}"
     project_vars:
       theme: dracula.theme
   - user: root
-    path: /root/snap/btop/current/.config/btop
     become: true
     become_user: root
     project_vars:

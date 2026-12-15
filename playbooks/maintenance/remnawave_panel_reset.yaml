@@ -1,0 +1,16 @@
+---
+# Wipes the data of a (development) Remnawave panel and sets it up again:
+# backs the database up to temp/, drops its volume, starts the stack on an
+# empty database, registers the superadmin and issues the panel API tokens and
+# the node SECRET_KEY again (written back to host_vars). See
+# roles/configure_remnawave_panel_reset/README.md.
+#
+#   ansible-playbook -i inventory/staging.ini playbooks/maintenance/remnawave_panel_reset.yaml \
+#     -l hostvds-hk-1 -e remnawave_panel_reset_confirm=hostvds-hk-1
+- name: Wipe the Remnawave panel data
+  hosts: vpn_server_remnawave
+  become: false
+  become_user: "{{ standard_user }}"
+
+  roles:
+    - configure_remnawave_panel_reset

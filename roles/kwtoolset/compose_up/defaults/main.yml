@@ -3,3 +3,7 @@
 
 compose_discover_project_name: true
 compose_timeout: 100
+
+# Remove the containers of services no longer in the compose file
+# (`docker compose up --remove-orphans`).
+compose_remove_orphans: false

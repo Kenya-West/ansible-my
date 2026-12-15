@@ -24,8 +24,8 @@ What it does
      the next free one for that country and must not produce a hostname that
      exists;
    - the IPv4 address, checked against the ones already in use;
-   - the server groups, at least one; `general_vps_prepare` and
-     `domain_management` are always joined;
+   - the server groups, at least one; `general_vps_prepare`,
+     `domain_management` and `web` are always joined;
    - the base domain of the server's own domain, chosen from the base
      domains already in use or typed;
    - for each server group with service domains, their base domain
@@ -35,7 +35,7 @@ What it does
    - for `vpn_server_remnawave`, one or more base domains of the Xray domains of the
      nodes relating to the panel (`vpn_server_remnawave_node_base_domains.xray`,
      next to `.main`, the server's own base domain), from which
-     `group_vars/vpn_caddy/domain_generator.yaml` builds their `domains_keys`;
+     `group_vars/vpn_node/domain_generator.yaml` builds their `domains_keys`;
    - for `matrix_server`, the admin account; for `analytics_server`, the
      Telepush bot token (optional, hidden);
    - the host the server relates to by default (`host_relations.default`):
@@ -47,10 +47,15 @@ What it does
 4. Renders `templates/host/0_all/` of `setup/common` and of this role, and
    the directory of every server group joined, into `host_vars/<hostname>/`.
 5. Adds `<hostname> ansible_host=<ip>` to every group's section of the
-   inventory file(s) the play runs with.
-6. Lists the files that still hold `<placeholders>` to fill in by hand
-   (tokens of external services, the node `SECRET_KEY` the Remnawave panel
-   shows once it runs, ...).
+   inventory file(s) the play runs with. Joining `web` directly gets the
+   server `playbooks/reverse_proxy/caddy.yaml` and the UFW plays without
+   making it a VPN node (`vpn_node`, itself a child of `web`).
+6. Lists the files that still hold `<placeholders>`. For a Remnawave panel,
+   the ones marked `<filled by configure_remnawave_panel_credentials>` (the
+   panel secrets, its superadmin, the panel API tokens, the node `SECRET_KEY`,
+   the caddy-security API keys) are filled by the first run of
+   `playbooks/anti_censorship/server/remna.yaml`; tokens of external services
+   (Telegram, payment providers, ...) are still filled in by hand.
 
 Nothing is written for a new server when `host_vars/<hostname>/` already exists.
 
@@ -59,7 +64,7 @@ list or comma-separated input (legacy single-string presets still work),
 and `node_main_extra_base_domains` adds main catalog entries after the server's
 own base domain. The catalog stays in `host_vars/<panel>/0_all/1_domains.yaml`
 as literal YAML, so nodes can read it without recursive cross-host templating.
-See [node domain catalogs and selections](../node/README.md#domains-of-a-vpn_caddy-host).
+See [node domain catalogs and selections](../node/README.md#domains-of-a-vpn_node-host).
 
 When changing an existing catalog string to a list, a panel's own
 `domains_keys.main` must not interpolate the list directly. Use an explicit
@@ -72,7 +77,7 @@ domains_keys:
 
 Panel service URLs remain single hostnames independent of the node catalog.
 
-A server that is also a node, like `play2go-nl-3` (`vpn_caddy`,
+A server that is also a node, like `play2go-nl-3` (`vpn_node`,
 `analytics_node`, `backup_restic_node`): create the node first with
 `setup/node`, then run this playbook and pick it at the first prompt
 (*Make a new server, or turn an existing host into one?*; hosts of the
@@ -90,10 +95,11 @@ An existing host:
   `analytics_server`) written without overwriting any file it has;
 - gets the service domains of the new groups added to its domains: a node
   with `domains_node` gets `0_all/4_server_domains.yaml`
-  (`domains_keys_services`, merged by `group_vars/vpn_caddy/domain_generator.yaml`),
+  (`domains_keys_services`, merged by `group_vars/vpn_node/domain_generator.yaml`),
   a host with a literal `domains_keys` gets the keys inserted into
   `0_all/1_domains.yaml` (a `.~` backup is kept);
-- is added only to the sections of the new groups.
+- is added only to the sections of the new groups, and to `web` when it is
+  not in `web` yet (directly or through `vpn_node`/`web_private`).
 
 When an existing host becomes a Remnawave panel (`vpn_server_remnawave`):
 
@@ -101,7 +107,7 @@ When an existing host becomes a Remnawave panel (`vpn_server_remnawave`):
   inserted at the top of `0_all/1_domains.yaml`. A remna node's catalog
   prompts default to the base domains it uses now (from the panel it relates
   to), so its own domains stay valid;
-- a remna node (`vpn_caddy` with `domains_node`) is asked whether its node
+- a remna node (`vpn_node` with `domains_node`) is asked whether its node
   should relate to the new panel (`remnawave_node_self_relation`, no by
   default). Yes adds `host_relations.vpn_server_remnawave` pointing at the host
   itself: the node then registers with its own panel and takes its domains
@@ -144,7 +150,7 @@ Role variables
 | --- | --- | --- |
 | `setup_server_inventory_dir` | directory of the inventory the play runs with, else `inventory/` of the project | Where `host_vars/` lives. |
 | `setup_server_inventory_files` | the `.ini` files of `ansible_inventory_sources` | Inventory files that get the server. |
-| `setup_server_groups_required` | `general_vps_prepare`, `domain_management` | Groups every server joins. |
+| `setup_server_groups_required` | `general_vps_prepare`, `domain_management`, `web` | Groups every server joins. |
 | `setup_server_groups_optional` | `analytics_server`, `vpn_server_remnawave`, `backup_restic_server`, `matrix_server` | Server groups offered at the prompt (value: label). |
 | `setup_server_groups_optional_default` | `analytics_server` | The ones chosen when Enter is pressed. |
 | `setup_server_templates_always` | `0_all` | Template directories rendered for every server. |
@@ -165,8 +171,8 @@ Templates
 ---------
 
 - `host/0_all/1_domains.yaml.j2`: `domains_keys.main` and the service
-  domains of the groups joined, an empty `remna_node`, `domains` and
-  `host_relations.default`.
+  domains of the groups joined, an empty `remna_node`, `domains`,
+  `host_relations.default` and `caddy_occupy_HTTPS: true`.
 - `host/analytics_server/`: Prometheus (its basic auth users, the scrape jobs
   and `prometheus_server_scrape_credentials`, the credentials the nodes
   relating to the server read), PushGateway, VictoriaLogs, VictoriaMetrics,

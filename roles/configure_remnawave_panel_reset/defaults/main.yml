@@ -1,0 +1,30 @@
+---
+# defaults file for roles/configure_remnawave_panel_reset
+
+# The run refuses to start unless this is the inventory hostname of the panel:
+#   -e remnawave_panel_reset_confirm=hostvds-hk-1
+remnawave_panel_reset_confirm: ""
+
+# Dump the database and download the dump to the controller (temp/ of the
+# repository) first, with configure_remnawave_panel_get_backup. Turn it off
+# only when the database is already broken.
+remnawave_panel_reset_backup: true
+
+# The panel compose project.
+remnawave_panel_reset_project_dir: "/home/{{ standard_user }}/{{ vpn_server_remnawave.project.paths.panel }}"
+remnawave_panel_reset_project_name: "{{ vpn_server_remnawave.project.paths.panel | ansible.builtin.basename }}"
+
+# Docker volumes removed while the project is down: the panel database. Redis
+# keeps nothing on disk (--save "", no appendonly), so it starts empty anyway.
+remnawave_panel_reset_volumes:
+  - remnawave-db-data
+
+# How long `docker compose up` waits for the healthchecks.
+remnawave_panel_reset_up_timeout: 300
+
+# What the panel database held and must be issued again: its API tokens and
+# the node SECRET_KEY (configure_remnawave_panel_credentials renews them; the
+# superadmin is registered again with the same host_vars credentials).
+remnawave_panel_reset_renew_kinds:
+  - panel_token
+  - node_secret

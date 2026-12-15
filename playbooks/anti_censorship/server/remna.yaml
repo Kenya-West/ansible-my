@@ -19,9 +19,27 @@
           tags: [backup_controller]
       tags: [never, backup_controller]
 
+    # Before the stack is rendered: the secrets Ansible makes itself (only the
+    # ones still missing in host_vars).
+    - name: Generate the missing panel secrets
+      ansible.builtin.include_role:
+        name: configure_remnawave_panel_credentials
+        tasks_from: generate
+        apply:
+          tags: [credentials, update_config_hard, update_config_soft]
+      tags: [credentials, update_config_hard, update_config_soft]
+
   roles:
     - role: kwtoolset/resolve_host_relations
       vars:
         resolve_host_relations_group: vpn_server_remnawave
         resolve_host_relations_component: panel
     - install_vpn_server_remnawave
+
+  post_tasks:
+    - name: Obtain the missing panel credentials
+      ansible.builtin.include_role:
+        name: configure_remnawave_panel_credentials
+        apply:
+          tags: [credentials, update_config_hard]
+      tags: [credentials, update_config_hard]

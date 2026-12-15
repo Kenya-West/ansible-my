@@ -162,6 +162,7 @@ def _collect(nodes, wanted_types):
                 'protocols': [],
                 'profiles': [],
                 'scopes': [],
+                'tier_sets': [],
             })
             # The inventory hostnames behind the domain, which hop relations
             # (remna_node_hops) name, beside the panel names hosts bind to.
@@ -170,6 +171,9 @@ def _collect(nodes, wanted_types):
             scope = node.get('scope')
             if scope and scope not in slot['scopes']:
                 slot['scopes'].append(scope)
+            tier_set = node.get('tier_set')
+            if tier_set is not None and tier_set not in slot['tier_sets']:
+                slot['tier_sets'].append(tier_set)
             profile = node.get('profile')
             if profile and profile not in slot['profiles']:
                 slot['profiles'].append(profile)
@@ -216,6 +220,14 @@ def _settle(slot, default_protocol, warnings, kind, country_regions=None):
             'Nodes behind one domain must share their scope and protocol.'
             % (kind, slot['domain'], ', '.join(s['scope'] for s in slot['scopes']),
                ', '.join(protocols)))
+    # A host is attached to the inbound of one tier set, and so is shown to
+    # those tiers alone: nodes behind one domain have to agree on it.
+    if len(slot.get('tier_sets') or []) > 1:
+        raise AnsibleFilterError(
+            '%s %s is served by nodes reachable by different tiers (%s). Nodes behind one '
+            'domain must declare the same vpn_node_tiers.'
+            % (kind, slot['domain'], '; '.join(', '.join(s) for s in slot['tier_sets'])))
+    slot['tier_set'] = (slot.get('tier_sets') or [()])[0]
     return slot
 
 
@@ -284,6 +296,229 @@ def _plain(value):
 
 _KIND_ORDER = {'global': 0, 'location': 1, 'exclusive': 2}
 _SELECTOR_KEYS = ('kind', 'geo', 'scope', 'protocol', 'profile')
+
+# --- tiers ------------------------------------------------------------------
+# Every tier (vpn_tiers) has a level, an integer: a tier covers itself and
+# every tier of a lower level, so its users reach every node those tiers
+# reach. Tiers may share a level; they then cover the same lower tiers but not
+# each other. No tier is special: the strongest simply covers everything below.
+#
+# A node admits tiers - by name (allow) or by level (min_level, max_level) -
+# and is then reached by every tier covering an admitted one, less the tiers
+# it denies (exactly those, a deny wins). The set of tiers reaching a node
+# chooses the inbound it activates, and an internal squad per tier holds the
+# inbounds of every set containing its tier.
+_TIER_NAME = re.compile(r'^[a-z0-9]{1,31}$')
+_SQUAD_NAME = re.compile(r'^[A-Za-z0-9_\s-]{2,30}$')
+_TIER_KEYS = ('name', 'level', 'title', 'description')
+_NODE_TIER_KEYS = ('allow', 'deny', 'min_level', 'max_level')
+
+
+def _tier_level(value, where):
+    """A level: a positive integer, which may arrive templated as a string."""
+    if isinstance(value, bool) or value is None or not re.match(r'^\s*\d+\s*$', str(value)):
+        raise AnsibleFilterError('%s must be a positive integer, got %r' % (where, value))
+    level = int(str(value).strip())
+    if level < 1:
+        raise AnsibleFilterError('%s must be a positive integer, got %r' % (where, value))
+    return level
+
+
+def _tiers_of(options):
+    """The tier settings of a model run, or None when tiers are off.
+
+    ``options['tiers']`` is the vpn_tiers list ({name, level, title,
+    description}, level required); ``tiers_squad_name`` formats a tier's
+    internal squad name ({name}, {title}); ``tiers_profiles`` selects the
+    config profiles whose inbounds the global line's squads are granted;
+    ``tiers_inbound_suffix`` names the inbounds of a tier set ({tiers}).
+
+    ``names`` come in the canonical order - by level, then as declared - in
+    which tier sets and their tags list them.
+    """
+    raw = _plain(options.get('tiers') or [])
+    if not raw:
+        return None
+    if not isinstance(raw, list):
+        raise AnsibleFilterError('vpn_tiers must be a list of {name, level, title, description}, '
+                                 'got %r' % (raw,))
+    declared, titles, levels = [], {}, {}
+    for item in raw:
+        if not isinstance(item, dict) or not item.get('name'):
+            raise AnsibleFilterError('Every vpn_tiers item needs a name and a level, got %r' % (item,))
+        unknown = sorted(set(item) - set(_TIER_KEYS))
+        if unknown:
+            raise AnsibleFilterError('vpn_tiers item %s has unknown keys %s; it takes %s'
+                                     % (item['name'], ', '.join(unknown), ', '.join(_TIER_KEYS)))
+        name = str(item['name'])
+        if not _TIER_NAME.match(name):
+            raise AnsibleFilterError('Tier name %r must be 1 to 31 lowercase letters and digits: it '
+                                     'is part of inbound tags and of the TIER:<NAME> squad tag' % name)
+        if name in declared:
+            raise AnsibleFilterError('Tier %s is declared twice in vpn_tiers' % name)
+        if 'level' not in item:
+            raise AnsibleFilterError('vpn_tiers item %s has no level; every tier needs one' % name)
+        levels[name] = _tier_level(item['level'], 'The level of tier %s' % name)
+        declared.append(name)
+        titles[name] = str(item.get('title') or name.capitalize())
+    names = sorted(declared, key=lambda n: (levels[n], declared.index(n)))
+    name_format = str(options.get('tiers_squad_name') or '{title}')
+    squads = dict((name, _tier_squad_name(name_format, 'vpn_server_remnawave_tiers_squad_name',
+                                          name=name, title=titles[name]))
+                  for name in names)
+    if len(set(squads.values())) != len(squads):
+        raise AnsibleFilterError('Tiers share internal squad names: %s'
+                                 % ', '.join('%s=%s' % kv for kv in sorted(squads.items())))
+    reverse_format = str(options.get('tiers_reverse_squad_name') or '{title}-Reverse-{code}')
+    # Checked here with a code of the right shape, so a bad format fails even
+    # on a panel without location nodes.
+    for name in names:
+        _tier_squad_name(reverse_format, 'vpn_server_remnawave_tiers_reverse_squad_name',
+                         name=name, title=titles[name], code='XX', geo='xx')
+    suffix = str(options.get('tiers_inbound_suffix') or 'TIER_{tiers}')
+    if '{tiers}' not in suffix:
+        raise AnsibleFilterError('vpn_server_remnawave_tiers_inbound_suffix must contain {tiers}, '
+                                 'got %r' % suffix)
+    profiles = options.get('tiers_profiles')
+    _matches(profiles, {k: '' for k in ('name',) + _SELECTOR_KEYS})
+    return {
+        'names': names,
+        'rank': dict((n, i) for i, n in enumerate(names)),
+        'levels': levels,
+        'titles': titles,
+        'squads': squads,
+        'suffix': suffix,
+        'profiles': {} if profiles is None else profiles,
+        'reverse': _as_bool(options.get('tiers_reverse', True)),
+        'reverse_format': reverse_format,
+    }
+
+
+def _tiers_covering(tier, tiers):
+    """The tiers reaching what ``tier`` reaches: itself and every tier of a
+    higher level, in canonical order."""
+    level = tiers['levels'][tier]
+    return tuple(t for t in tiers['names'] if t == tier or tiers['levels'][t] > level)
+
+
+def _tier_squad_name(name_format, variable, **values):
+    """A tier squad's name out of its format, checked against the panel's
+    rules for internal squad names."""
+    try:
+        squad = name_format.format(**values)
+    except (KeyError, IndexError, ValueError) as exc:
+        raise AnsibleFilterError('%s %r takes %s only: %s'
+                                 % (variable, name_format,
+                                    ', '.join('{%s}' % k for k in sorted(values)), exc))
+    if not _SQUAD_NAME.match(squad):
+        raise AnsibleFilterError('Internal squad name %r of tier %s (%s) must be 2 to 30 letters, '
+                                 'digits, spaces, dashes or underscores (Remnawave)'
+                                 % (squad, values.get('name'), variable))
+    if squad == 'Default-Squad':
+        raise AnsibleFilterError('Tier %s would be the internal squad Default-Squad, a name '
+                                 'Remnawave reserves' % values.get('name'))
+    return squad
+
+
+def _tier_lines(tiers, profiles):
+    """The lines of tier squads, every squad with its tier's level: the
+    global line (Basic, ..., Ultra) over
+    the profiles vpn_server_remnawave_tiers_profiles picks, and with reverse
+    tiers on, one line per location some node of the panel is in (Basic-
+    Reverse-RU, ...) over that location's profiles. A location comes from
+    the nodes' censorship geo (group_vars/all/0_defaults/regions.yaml), so
+    only countries with nodes get a line.
+
+    Every squad is {squad, tier, line, code, geo, tag, selector}; the tag
+    (TIER:BASIC, TIER:BASIC:REVERSE_RU) is how the role finds it again."""
+    out = []
+    for tier in tiers['names']:
+        out.append({'squad': tiers['squads'][tier], 'tier': tier, 'level': tiers['levels'][tier],
+                    'line': 'global',
+                    'code': '', 'geo': '', 'tag': remnawave_tier_tag(tier),
+                    'selector': tiers['profiles']})
+    if tiers['reverse']:
+        locations = []
+        for profile in profiles:
+            if profile['kind'] == 'location' and (profile['scope'], profile['geo']) not in locations:
+                locations.append((profile['scope'], profile['geo']))
+        for code, geo in sorted(locations):
+            for tier in tiers['names']:
+                out.append({
+                    'squad': _tier_squad_name(tiers['reverse_format'],
+                                              'vpn_server_remnawave_tiers_reverse_squad_name',
+                                              name=tier, title=tiers['titles'][tier],
+                                              code=code, geo=geo),
+                    'tier': tier, 'level': tiers['levels'][tier], 'line': 'reverse',
+                    'code': code, 'geo': geo,
+                    'tag': remnawave_tier_tag(tier, 'REVERSE_' + code),
+                    'selector': {'kind': 'location', 'scope': code}})
+    names = [s['squad'] for s in out]
+    clash = sorted(set(n for n in names if names.count(n) > 1))
+    if clash:
+        raise AnsibleFilterError('Tier squads share names: %s; tell the lines apart in '
+                                 'vpn_server_remnawave_tiers_squad_name and '
+                                 'vpn_server_remnawave_tiers_reverse_squad_name' % ', '.join(clash))
+    long_tags = sorted(s['tag'] for s in out if len(s['tag']) > 36)
+    if long_tags:
+        raise AnsibleFilterError('Tier squad tags %s are longer than the 36 characters Remnawave '
+                                 'takes; shorten the tier names' % ', '.join(long_tags))
+    return out
+
+
+def _tier_set_of(node, tiers):
+    """The tiers a node is reached by, as a tuple in canonical order.
+
+    Admitted are the tiers ``allow`` names and those whose level is within
+    ``min_level`` and ``max_level`` (both included); a node admitting nothing
+    in particular admits every tier. Every tier covering an admitted one
+    reaches the node, less the tiers ``deny`` names.
+    """
+    raw = node.get('tiers') or {}
+    if not isinstance(raw, dict):
+        raise AnsibleFilterError('vpn_node_tiers of %s must be a mapping of allow, deny, min_level '
+                                 'and max_level, got %r' % (node['name'], raw))
+    unknown = sorted(set(raw) - set(_NODE_TIER_KEYS))
+    if unknown:
+        raise AnsibleFilterError('vpn_node_tiers of %s has unknown keys %s; it takes %s'
+                                 % (node['name'], ', '.join(unknown), ', '.join(_NODE_TIER_KEYS)))
+    allow = [str(t) for t in _as_list(raw.get('allow'))]
+    deny = [str(t) for t in _as_list(raw.get('deny'))]
+    wrong = sorted(set(allow + deny) - set(tiers['names']))
+    if wrong:
+        raise AnsibleFilterError('vpn_node_tiers of %s names tiers %s, which vpn_tiers does not '
+                                 'declare (%s)' % (node['name'], ', '.join(wrong),
+                                                   ', '.join(tiers['names'])))
+    bounds = {}
+    for key in ('min_level', 'max_level'):
+        if raw.get(key) not in (None, ''):
+            bounds[key] = _tier_level(raw[key], 'vpn_node_tiers.%s of %s' % (key, node['name']))
+    admitted = set(allow)
+    if bounds:
+        low, high = bounds.get('min_level', 0), bounds.get('max_level', float('inf'))
+        admitted |= set(t for t in tiers['names'] if low <= tiers['levels'][t] <= high)
+    elif not allow:
+        admitted = set(tiers['names'])
+    reached = set(t for a in admitted for t in _tiers_covering(a, tiers)) - set(deny)
+    if not reached:
+        raise AnsibleFilterError('vpn_node_tiers of %s leaves no tier reaching the node (%r); a '
+                                 'node no tier reaches is for no one' % (node['name'], raw))
+    return tuple(t for t in tiers['names'] if t in reached)
+
+
+def _tier_key(tier_set, tiers):
+    """The inbound tag suffix of a tier set: '' for every tier (the tag the
+    inbound had before tiers), TIER_<X> for X and every tier covering it,
+    else ONLY and every tier of the set: TIER_ONLY_PRO (pro, its coverers
+    denied), TIER_ONLY_BASIC_PLUS_ULTRA. Tier names have no underscore, so
+    one name always means "X and up", ONLY and the names the exact set; and
+    no two tiers are covered by the same set of tiers."""
+    if not tiers or tuple(tier_set) == tuple(tiers['names']):
+        return ''
+    part = next((t for t in tier_set if _tiers_covering(t, tiers) == tuple(tier_set)), None)
+    if part is None:
+        part = '_'.join(('only',) + tuple(tier_set))
+    return tiers['suffix'].format(tiers=part.upper())
 
 
 def _as_list(value):
@@ -477,13 +712,20 @@ def _prepare_composition(options):
     return composition, list(snippets.values())
 
 
-def _render_profiles(scopes_in_use, options, composition, warnings):
+def _render_profiles(scopes_in_use, options, composition, warnings, tier_sets=None, tiers=None):
     """Render every config profile the panel needs.
 
     Every base profile is rendered for the global scope, always. Other scopes
     get the protocols their nodes serve or their location/exclusive chains need,
     so a scope without nodes produces no profile at all.
+
+    ``tier_sets`` maps (kind, scope, protocol) to the tier sets of the nodes
+    activating that profile. Every profile holds the base inbounds for all
+    tiers under their usual tags, then a copy of them per other tier set in
+    use, tagged with that set's suffix (_tier_key). A node only ever starts
+    the inbounds it activates, so the copies may share their port.
     """
+    tier_sets = tier_sets or {}
     bases = list(options.get('profiles_base') or [])
     base_of = {}
     for base in bases:
@@ -517,15 +759,30 @@ def _render_profiles(scopes_in_use, options, composition, warnings):
     for scope, protocol in wanted:
         base = base_of[protocol]
         name, suffix = _profile_identity(scope, base, location, exclusive_of)
-        inbounds, inbound_map = [], {}
-        for inbound in base['inbounds']:
-            inbound = _plain(inbound)
-            base_tag = str(inbound['tag'])
-            tag = base_tag + ('_' + suffix if suffix else '')
-            inbound['tag'] = tag
-            _inject_private_key(inbound, tag, base_tag, keys, common_key)
-            inbounds.append(inbound)
-            inbound_map[base_tag] = tag
+        # The set of every tier first: its inbounds keep the tags they had
+        # before tiers, and the first of them identifies the profile.
+        keys_wanted = ['']
+        sets_of = {'': tuple(tiers['names']) if tiers else ()}
+        for tier_set in sorted(tier_sets.get((scope['kind'], scope['scope'], protocol)) or [],
+                               key=lambda s: [tiers['rank'][t] for t in s] if tiers else s):
+            key = _tier_key(tier_set, tiers)
+            if key not in keys_wanted:
+                keys_wanted.append(key)
+                sets_of[key] = tuple(tier_set)
+        inbounds, inbound_map, tier_inbounds, inbound_tiers = [], {}, {}, {}
+        for key in keys_wanted:
+            tier_inbounds[key] = {}
+            for inbound in base['inbounds']:
+                inbound = _plain(inbound)
+                base_tag = str(inbound['tag'])
+                tag = base_tag + ('_' + suffix if suffix else '') + ('_' + key if key else '')
+                inbound['tag'] = tag
+                _inject_private_key(inbound, tag, base_tag, keys, common_key)
+                inbounds.append(inbound)
+                if not key:
+                    inbound_map[base_tag] = tag
+                tier_inbounds[key][base_tag] = tag
+                inbound_tiers[tag] = list(sets_of[key])
         profile = {
             'name': name,
             'kind': scope['kind'],
@@ -535,8 +792,13 @@ def _render_profiles(scopes_in_use, options, composition, warnings):
             'base': str(base['name']),
             'inbound_tags': [i['tag'] for i in inbounds],
             'inbound_map': inbound_map,
+            # Per tier set suffix ('' for every tier), base tag -> its tag;
+            # and per tag, the tiers it is for (empty without tiers).
+            'tier_inbounds': tier_inbounds,
+            'inbound_tiers': inbound_tiers,
             'composition': [],
             'squads': [],
+            'tier_squads': [],
         }
 
         config = {}
@@ -571,6 +833,18 @@ def _render_profiles(scopes_in_use, options, composition, warnings):
     if duplicates:
         raise AnsibleFilterError('Generated config profile names are not unique: %s'
                                  % ', '.join(duplicates))
+    # The panel keeps inbound tags unique across profiles; a scope suffix and a
+    # tier suffix could otherwise spell the same tag (an exclusive profile
+    # whose inbound_suffix is TIER_PRO).
+    owner = {}
+    for profile in profiles:
+        for tag in profile['inbound_tags']:
+            if tag in owner:
+                raise AnsibleFilterError(
+                    'Generated inbound tag %s is in config profiles %s and %s; change the '
+                    'inbound_suffix of an exclusive profile or vpn_server_remnawave_tiers_inbound_suffix'
+                    % (tag, owner[tag], profile['name']))
+            owner[tag] = profile['name']
     for profile in profiles:
         if not 2 <= len(profile['name']) <= 30:
             raise AnsibleFilterError('Config profile name %r must be 2 to 30 characters'
@@ -580,16 +854,26 @@ def _render_profiles(scopes_in_use, options, composition, warnings):
     return profiles
 
 
-def _squad_grants(profiles, grants):
+def _squad_grants(profiles, grants, tiers=None, lines=None):
     """The inbounds each named internal squad must hold: every inbound of the
-    profiles its selector picks. Several items naming one squad add up."""
+    profiles its selector picks. Several items naming one squad add up.
+
+    With tiers, every tier's squad follows: the inbounds of every tier set
+    containing the tier, in the profiles vpn_server_remnawave_tiers_profiles
+    picks. Those grants carry ``tier`` and are authoritative, the squads being
+    the role's own; the named squads above are only ever added to."""
     out = {}
     order = []
+    tier_squads = set(line['squad'] for line in lines or [])
     for item in grants or []:
         squad = item.get('squad')
         if not squad:
             raise AnsibleFilterError('Every vpn_server_remnawave_internal_squads_inbounds '
                                      'item needs a squad, got %r' % (item,))
+        if squad in tier_squads:
+            raise AnsibleFilterError(
+                'Internal squad %s is a tier squad, whose inbounds follow the tiers; take it '
+                'out of vpn_server_remnawave_internal_squads_inbounds' % squad)
         if squad not in out:
             # transit_profiles: profiles granted only to let the squad in at a
             # chain's entry (remnawave_model), not to show it their hosts.
@@ -605,6 +889,22 @@ def _squad_grants(profiles, grants):
             for tag in profile['inbound_tags']:
                 if tag not in out[squad]['inbounds']:
                     out[squad]['inbounds'].append(tag)
+    for line in lines or []:
+        squad, tier = line['squad'], line['tier']
+        grant = {'squad': squad, 'tier': tier, 'line': line['line'], 'code': line['code'],
+                 'tag': line['tag'], 'inbounds': [], 'profiles': [], 'transit_profiles': []}
+        for profile in profiles:
+            if not _matches(line['selector'], profile):
+                continue
+            tags = [t for t in profile['inbound_tags'] if tier in profile['inbound_tiers'][t]]
+            if not tags:
+                continue
+            grant['profiles'].append(profile['name'])
+            if squad not in profile['tier_squads']:
+                profile['tier_squads'].append(squad)
+            grant['inbounds'].extend(tags)
+        out[squad] = grant
+        order.append(squad)
     return [out[s] for s in order]
 
 
@@ -1069,12 +1369,21 @@ def remnawave_model(nodes, options):
     # A node activates exactly one profile, chosen by its scope and the
     # protocol it serves; the profiles are rendered for the scopes in use.
     exclusive_names = set(str(e.get('name')) for e in options.get('profiles_exclusive') or [])
+    # Tiers (vpn_tiers, vpn_node_tiers): which tiers reach a node picks the
+    # inbound of its profile it activates; off, every node is for everyone.
+    tiers = _tiers_of(options)
     scopes_in_use = {}
+    tier_sets_in_use = {}
     for node in nodes:
         node['protocol'] = node.get('protocol') or default_protocol
         node['scope'] = _scope_of(node, options, exclusive_names, warnings)
+        node['tier_set'] = _tier_set_of(node, tiers) if tiers else None
         key = (node['scope']['kind'], node['scope']['scope'], node['scope']['geo'])
         scopes_in_use.setdefault(key, set()).add(node['protocol'])
+        if tiers:
+            tier_sets_in_use.setdefault(
+                (node['scope']['kind'], node['scope']['scope'], node['protocol']),
+                set()).add(node['tier_set'])
 
     # An exclusive profile is one profile name per protocol, so its nodes have
     # to agree on the geo that decides which composition fragments it gets.
@@ -1157,8 +1466,12 @@ def remnawave_model(nodes, options):
         if scope['kind'] != 'global':
             scopes_in_use[(scope['kind'], scope['scope'], scope['geo'])].add(upstream['protocol'])
 
-    profiles = _render_profiles(scopes_in_use, options, composition, warnings)
-    squad_grants = _squad_grants(profiles, options.get('squads_inbounds'))
+    profiles = _render_profiles(scopes_in_use, options, composition, warnings,
+                                tier_sets_in_use, tiers)
+    tier_lines = _tier_lines(tiers, profiles) if tiers else []
+    squad_grants = _squad_grants(profiles, options.get('squads_inbounds'), tiers, tier_lines)
+    # The tier of each tier squad, whichever line it is of.
+    squad_tier = dict((line['squad'], line['tier']) for line in tier_lines)
     profile_by_key = dict(((p['kind'], p['scope'], p['protocol']), p) for p in profiles)
     profile_by_name = dict((p['name'], p) for p in profiles)
 
@@ -1166,7 +1479,10 @@ def remnawave_model(nodes, options):
     for node in nodes:
         profile = profile_by_key[(node['scope']['kind'], node['scope']['scope'], node['protocol'])]
         node['profile'] = profile['name']
-        inbounds = list(profile['inbound_tags'])
+        # The inbounds of the node's own tier set; without tiers, the set of
+        # every tier, which is all the profile holds.
+        own = profile['tier_inbounds'][_tier_key(node['tier_set'], tiers)]
+        inbounds = list(own.values())
         if node.get('panel_inbounds'):
             unknown = [t for t in node['panel_inbounds'] if t not in profile['inbound_map']]
             if unknown:
@@ -1175,14 +1491,14 @@ def remnawave_model(nodes, options):
                     'profile %s is not derived from (%s)'
                     % (node['name'], ', '.join(unknown), profile['name'],
                        ', '.join(profile['inbound_map'])))
-            inbounds = [profile['inbound_map'][t] for t in node['panel_inbounds']]
+            inbounds = [own[t] for t in node['panel_inbounds']]
         node_profiles[node.get('panel_name') or node['name']] = {
             'config_profile': profile['name'],
             'inbounds': inbounds,
         }
 
     for profile in profiles:
-        if profile['kind'] != 'global' and not profile['squads']:
+        if profile['kind'] != 'global' and not profile['squads'] + profile['tier_squads']:
             warnings.append('Config profile %s is granted to no internal squad, so no '
                             'user can connect through its inbounds' % profile['name'])
 
@@ -1214,7 +1530,10 @@ def remnawave_model(nodes, options):
     for slot in used:
         profile = profile_by_name[slot['profiles'][0]]
         slot['profile'] = profile['name']
-        slot['inbound'] = profile['inbound_tags'][0]
+        # The inbound of the domain's tier set: holding it is what shows a
+        # squad the domain's direct host.
+        slot['tier_key'] = _tier_key(slot['tier_set'], tiers)
+        slot['inbound'] = list(profile['tier_inbounds'][slot['tier_key']].values())[0]
         slot['scope_kind'] = profile['kind']
         slot['scope'] = profile['scope']
 
@@ -1551,32 +1870,55 @@ def remnawave_model(nodes, options):
     for journey, key in zip(journeys, journey_keys):
         key_of[(journey[0], journey[1]['domain'], journey[3]['domain'])] = key
 
-    def restriction_of(exit_slot, what):
+    def restriction_of(exit_slot, what, tier_set=None):
         # Visibility follows the exit's access scope, never the entry's: the
         # squads granted a profile of that scope, whatever its transport.
-        allowed = sorted(set(
-            squad for p in profiles
-            if (p['kind'], p['scope']) == (exit_slot['scope_kind'], exit_slot['scope'])
-            for squad in p['squads']))
+        # Of the tier squads, those of the tiers in ``tier_set`` (the exit's,
+        # narrowed to the entry's for a chain), whose tier squad is granted
+        # that scope.
+        in_scope = [p for p in profiles
+                    if (p['kind'], p['scope']) == (exit_slot['scope_kind'], exit_slot['scope'])]
+        allowed = set(squad for p in in_scope for squad in p['squads'])
+        if tiers:
+            wanted = exit_slot['tier_set'] if tier_set is None else tier_set
+            allowed |= set(squad for p in in_scope for squad in p['tier_squads']
+                           if squad_tier[squad] in wanted)
+        allowed = sorted(allowed)
         if not allowed:
-            warnings.append('%s of %s exit %s are shown to no one: no internal squad is granted '
-                            'a config profile of scope %s'
-                            % (what, exit_slot['scope_kind'], exit_slot['domain'],
-                               exit_slot['scope']))
+            warning = ('%s of %s exit %s are shown to no one: no internal squad is granted '
+                       'a config profile of scope %s%s'
+                       % (what, exit_slot['scope_kind'], exit_slot['domain'], exit_slot['scope'],
+                          ' to the tiers %s' % ', '.join(tier_set) if tiers and tier_set is not None
+                          else ''))
+            if warning not in warnings:
+                warnings.append(warning)
         return {'mode': 'allow_only', 'squads': allowed}
 
+    def shared_tiers(exit_slot, entry):
+        # A chain is for the tiers reaching both of the nodes a client meets:
+        # the entry it dials and the exit it leaves at.
+        if not tiers:
+            return None
+        return tuple(t for t in exit_slot['tier_set'] if t in entry['tier_set'])
+
     grant_of = dict((g['squad'], g) for g in squad_grants)
+    # Inbounds a tier squad holds only to be let in at a chain's entry; see
+    # the direct hosts of global exits below.
+    transit_only = {}
 
     def let_in(squads, entry):
-        """Grant ``squads`` the inbounds of the profile ``entry`` activates."""
+        """Grant ``squads`` the inbounds ``entry`` activates: those of its
+        profile for its tier set (every inbound of the profile without tiers)."""
         profile = profile_by_name[entry['profile']]
         for squad in squads:
             grant = grant_of[squad]
             if profile['name'] not in grant['profiles'] + grant['transit_profiles']:
                 grant['transit_profiles'].append(profile['name'])
-            for tag in profile['inbound_tags']:
+            for tag in profile['tier_inbounds'][entry['tier_key']].values():
                 if tag not in grant['inbounds']:
                     grant['inbounds'].append(tag)
+                    if squad in squad_tier:
+                        transit_only.setdefault(squad, set()).add(tag)
 
     def bound_to(exit_slot, entry):
         if bind in ('exit', 'both'):
@@ -1658,13 +2000,26 @@ def remnawave_model(nodes, options):
         })
 
     for exit_slot in chained:
-        restriction = restriction_of(exit_slot, 'Chain hosts')
         for entry in pairs[exit_slot['domain']]:
+            restriction = restriction_of(exit_slot, 'Chain hosts',
+                                         shared_tiers(exit_slot, entry))
             hosts.append(through(exit_slot, entry, 'chain', restriction))
 
     for upstream, downstream in hops.visible:
         hosts.append(through(downstream, upstream, 'relation',
-                             restriction_of(downstream, 'Relation hosts')))
+                             restriction_of(downstream, 'Relation hosts',
+                                            shared_tiers(downstream, upstream))))
+
+    # A direct host of a global exit is shown to every holder of its inbound,
+    # but a tier squad holding it only to enter chains there (Basic-Reverse-RU
+    # for "RU-1 | by EU-1") is not sold that exit: it is excluded. Remnawave
+    # shows a host when any squad of the user holds its inbound and passes the
+    # filter, so a user also in the global line still sees it.
+    for host in hosts:
+        if host['kind'] == 'direct' and host['internal_squads']['mode'] == 'exclude':
+            host['internal_squads'] = {
+                'mode': 'exclude',
+                'squads': sorted(s for s, tags in transit_only.items() if host['inbound'] in tags)}
 
     # Nodes managed in the panel require their SNI to come from the address,
     # regardless of host kind.
@@ -1715,6 +2070,10 @@ def remnawave_model(nodes, options):
         'hop_targets': dict((n['address'], sorted(slot_by_domain[n['address']]['nodes']))
                             for r in routes for n in r['next']),
         'relations': hops.relations,
+        # The tiers and their squads (empty without tiers), for the squads
+        # stage to create, rename and retire them.
+        'tiers': [dict((k, v) for k, v in line.items() if k != 'selector')
+                  for line in tier_lines],
         'warnings': warnings,
     }
 
@@ -1820,6 +2179,82 @@ def remnawave_select_tagged(entities, tags, tagged=True):
     tagged = _as_bool(tagged)
     return [entity for entity in (entities or [])
             if wanted.issubset((entity or {}).get('tags') or []) == tagged]
+
+
+def remnawave_tier_tag(tier, line=''):
+    """The tag naming the tier an internal squad is for: TIER:ULTRA, and
+    for a line other than the global one TIER:ULTRA:REVERSE_RU."""
+    return 'TIER:' + str(tier).upper() + (':' + str(line).upper() if line else '')
+
+
+def remnawave_plan_tier_squads(squads, grants, primary_tags, prune='delete_empty'):
+    """How the panel's internal squads become the model's tier squads.
+
+    ``squads`` are the panel's (remnawave_gathered.internal_squads), ``grants``
+    the model's squad_grants (only those carrying ``tier`` are looked at).
+    A tier squad is found by the primary tags plus its TIER:<NAME> tag, so a
+    new squad name renames it in place; failing that, by its name, which
+    takes a squad made by hand over. The role's squads of a tier no longer
+    declared are retired as ``prune`` says (ignore, delete_empty, delete).
+
+    Returns ``apply`` - {squad, tier, tag, uuid, current_name, rename,
+    inbounds, members, left_out} per tier - and ``retire`` / ``kept`` - the
+    stale squads deleted, and those spared ({name, uuid, tag, members}).
+    """
+    if prune not in ('ignore', 'delete_empty', 'delete'):
+        raise AnsibleFilterError('vpn_server_remnawave_tiers_squads_prune must be ignore, '
+                                 'delete_empty or delete, got %r' % (prune,))
+    primary = set(primary_tags or [])
+    squads = list(squads or [])
+    managed = [s for s in squads if primary.issubset(s.get('tags') or [])]
+
+    def members(squad):
+        return int(((squad or {}).get('info') or {}).get('membersCount') or 0)
+
+    apply, claimed = [], set()
+    for grant in grants or []:
+        if not grant.get('tier'):
+            continue
+        tag = grant.get('tag') or remnawave_tier_tag(grant['tier'])
+        found = next((s for s in managed if tag in (s.get('tags') or [])), None)
+        if found is None:
+            found = next((s for s in squads if s.get('name') == grant['squad']), None)
+        left_out = ''
+        if found is not None and found.get('name') != grant['squad'] and any(
+                s.get('name') == grant['squad'] and s.get('uuid') != found.get('uuid')
+                for s in squads):
+            left_out = 'name_taken'
+        if found is not None:
+            claimed.add(found.get('uuid'))
+        apply.append({
+            'squad': grant['squad'],
+            'tier': grant['tier'],
+            'line': grant.get('line') or 'global',
+            'code': grant.get('code') or '',
+            'tag': tag,
+            'uuid': (found or {}).get('uuid') or '',
+            'current_name': (found or {}).get('name') or '',
+            'rename': found is not None and found.get('name') != grant['squad'],
+            'adopt': found is not None and not primary.issubset(found.get('tags') or []),
+            'inbounds': list(grant['inbounds']),
+            'members': members(found),
+            'left_out': left_out,
+        })
+    wanted_tags = set(a['tag'] for a in apply)
+    retire, kept = [], []
+    for squad in managed:
+        if squad.get('uuid') in claimed:
+            continue
+        tags = [t for t in squad.get('tags') or [] if str(t).startswith('TIER:')]
+        if not tags or set(tags) & wanted_tags:
+            continue
+        item = {'name': squad.get('name'), 'uuid': squad.get('uuid'), 'tag': tags[0],
+                'members': members(squad)}
+        if prune == 'delete' or (prune == 'delete_empty' and not item['members']):
+            retire.append(item)
+        else:
+            kept.append(item)
+    return {'apply': apply, 'retire': retire, 'kept': kept}
 
 
 def remnawave_select_profiles_kept(profiles, nodes, protected, managed_tags=None, produced=None):
@@ -2400,6 +2835,12 @@ def remnawave_verify(panel, model, options):
         if missing:
             problems.append('Internal squad %s lacks inbounds %s'
                             % (grant['squad'], ', '.join(missing)))
+        # A tier squad holds exactly its tier's inbounds: one more lets the
+        # tier onto nodes it is not for.
+        extra = sorted(squad_tags[grant['squad']] - set(grant['inbounds'])) if grant.get('tier') else []
+        if extra:
+            problems.append('Internal squad %s of tier %s holds inbounds %s, which the tier is '
+                            'not granted' % (grant['squad'], grant['tier'], ', '.join(extra)))
 
     # --- what the panel holds beyond the desired setup ----------------------
     desired = set(h['remark'] for h in model.get('hosts') or [])
@@ -2489,5 +2930,7 @@ class FilterModule(object):
             'remnawave_select_tagged': remnawave_select_tagged,
             'remnawave_sort_hosts': remnawave_sort_hosts,
             'remnawave_select_profiles_kept': remnawave_select_profiles_kept,
+            'remnawave_plan_tier_squads': remnawave_plan_tier_squads,
+            'remnawave_tier_tag': remnawave_tier_tag,
             'remnawave_verify': remnawave_verify,
         }

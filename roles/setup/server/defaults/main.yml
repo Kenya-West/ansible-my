@@ -17,6 +17,7 @@ setup_server_inventory_files: >-
 setup_server_groups_required:
   - general_vps_prepare
   - domain_management
+  - web
 setup_server_groups_optional:
   analytics_server: "analytics_server - Prometheus, Grafana, VictoriaMetrics/Logs, PushGateway, alerts"
   vpn_server_remnawave: "vpn_server_remnawave - Remnawave panel, subscription page and bots"
@@ -87,6 +88,7 @@ setup_server_generated_passwords:
   - name: backup_restic_server
   - name: vpn_server_remnawave_metrics
   - name: vpn_server_remnawave_custom_login_route
+    special_chars: "-=+!#()[]" # no $: it goes into a compose env file
   - name: vpn_server_remnawave_custom_login_route_path
     lower: false
     special: false

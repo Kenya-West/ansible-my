@@ -1,6 +1,6 @@
 ---
 - name: Install UFW and configure it
-  hosts: vpn_caddy
+  hosts: web:!web_private
   become: false
 
   roles:

@@ -2,9 +2,8 @@
 ---
 # defaults file for roles/configure_remnawave_panel_sync_squads
 #
-# Every variable here is normally set in
-# inventory/group_vars/vpn_server_remnawave/. These are the fallbacks that
-# keep the role usable on its own.
+# Override these in inventory/group_vars/vpn_server_remnawave/ or host_vars; the
+# defaults keep the role usable on its own.
 
 # --- panel ------------------------------------------------------------------
 # The same connection settings configure_remnawave_panel_generate_setup uses.
@@ -15,33 +14,42 @@ vpn_server_remnawave_panel_timeout: 30
 vpn_server_remnawave_service_user_name: ''
 
 # --- squad sync -------------------------------------------------------------
+# External squads by internal squad
+# (playbooks/anti_censorship/server/remnawave_sync_squads.yaml)
+
 # Which external squad the members of an internal squad are put in, as
-# {internal_squad, external_squad}, both by name. A user can be in several
-# internal squads but only one external squad, so the first rule matching any
-# of the user's internal squads wins. Several rules may name the same external
-# squad. An empty external_squad ('' or null) takes the members out of any
-# external squad.
+# {internal_squad, external_squad}, both by name; both must exist in the panel.
+# A user has one external squad at most, so a user in several internal squads
+# gets the external squad of the first rule matching one of them. Several
+# rules may name the same external squad. Users no rule matches are left
+# alone, unless the prune below says otherwise.
+#
+# An empty external_squad ('' or null) takes the members out of whatever
+# external squad they are in.
+#
+#   - internal_squad: Default-Squad
+#     external_squad: Chain-Ru-NonRu
+#   - internal_squad: Direct-only
+#     external_squad: ''
 vpn_server_remnawave_squads_sync: []
 
-# What happens to a user in an external squad named by some rule when no rule
-# matches the user any more, for example after leaving the internal squad. It
-# can be: ignore (leave the user there), remove (take the user out of the
-# external squad).
+# What happens to a user in an external squad some rule names once no rule
+# matches the user (left the internal squad, say). It can be: ignore,
+# remove (take the user out of that external squad).
 vpn_server_remnawave_squads_sync_prune: ignore
 
-# Usernames never touched. The service user sits in every internal squad.
+# Users never touched. The skip conditions are ORed: a user any of them hits
+# is skipped, and listed if a rule would have moved them.
+#
+# By username. The service user is in every internal squad.
 vpn_server_remnawave_squads_sync_exclude_users:
   - "{{ vpn_server_remnawave_service_user_name }}"
-
-# Skip users in more than one internal squad (any squads, not only the ones
-# the rules name).
+# Users in more than one internal squad (any squads, not only those the rules
+# name).
 vpn_server_remnawave_squads_sync_skip_multiple_internal_squads: false
-
-# Skip users in any of these internal squads, by name.
+# Users in any of these internal squads, by name; they must exist in the panel.
 vpn_server_remnawave_squads_sync_skip_internal_squads: []
-
-# Skip users whose tag is one of these. The panel gives a user one tag at
-# most (A-Z, 0-9, _).
+# Users whose tag is one of these (a user has one tag at most).
 vpn_server_remnawave_squads_sync_skip_user_tags: []
 
 # How many users one bulk request changes; the panel accepts up to 500.

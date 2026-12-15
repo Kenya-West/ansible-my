@@ -1,0 +1,20 @@
+---
+# Deploy the services of a server added by ansible/server/add_server_initial.yaml,
+# after playbooks/profile/bootstrap_minimal.yaml. Each playbook targets its own
+# server group (vpn_server_remnawave, analytics_server, backup_restic_server),
+# so a server runs only what its groups ask for. Limit the run to the host.
+#
+# Not included, run by hand: the Telegram bots (remna_tgbot_*.yaml, no enable
+# flag, and they may share a domain) and the panel setup
+# (remnawave_generate_all.yaml, preview it with --check --diff first).
+
+# Add domains for server and setup webserver
+- import_playbook: ../dns/set_record_host.yaml
+- import_playbook: ../reverse_proxy/caddy.yaml
+
+# Remnawave panel
+- import_playbook: ../anti_censorship/server/remna.yaml
+- import_playbook: ../anti_censorship/server/remna_subpage.yaml
+
+# Final configuration
+- import_playbook: ../networking/ufw_docker.yaml

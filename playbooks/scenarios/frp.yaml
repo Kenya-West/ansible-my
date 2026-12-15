@@ -1,0 +1,5 @@
+---
+# FRP end to end: the servers first, so that the ports and Caddy routes their
+# clients ask for exist, then the clients.
+- import_playbook: ../reverse_proxy/frp.yaml
+- import_playbook: ../reverse_proxy/frpc.yaml

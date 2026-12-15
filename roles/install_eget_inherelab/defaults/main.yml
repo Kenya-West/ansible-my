@@ -1,3 +1,18 @@
 ---
 # defaults file for roles/install_eget_inherelab
 eget_inherelab_timeout_seconds: 45
+
+# Release tag of inherelab/eget to install, e.g. "v1.15.2". Empty: the latest
+# release, which the role also keeps up to date with `eget update`.
+eget_inherelab_version: ""
+
+# Installed instead of the latest release on x86_64 hosts whose CPU has no AVX,
+# unless eget_inherelab_version is set. The amd64 builds from v1.16.0 on die
+# there with SIGILL (illegal instruction).
+eget_inherelab_version_without_avx: "v1.15.2"
+
+# Home of the user who owns eget's state. eget always keeps installed.toml in
+# $HOME/.config/eget, whatever EGET_CONFIG says, so every task that runs eget
+# as root has to set HOME to this.
+eget_home: "/home/{{ standard_user }}"
+eget_installed_location: "{{ eget_home }}/.config/eget/installed.toml"

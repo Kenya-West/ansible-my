@@ -1,0 +1,18 @@
+---
+# Managed by Ansible: roles/install_proxy_client_frpc. Changes made here are overwritten.
+# One frpc per frps server (frpc talks to one server per process).
+
+services:
+{% for entry in frpc_servers %}
+  frpc-{{ entry.host }}:
+    image: {{ frpc_image }}:{{ frpc_image_tag }}
+    container_name: frpc-{{ entry.host }}
+    command: ["-c", "/etc/frp/{{ entry.host }}.toml"]
+    cpus: 0.5
+    mem_limit: 200m
+    # localIP 127.0.0.1 of the proxies is this host's.
+    network_mode: host
+    volumes:
+      - ./config-frpc:/etc/frp:ro
+    restart: unless-stopped
+{% endfor %}

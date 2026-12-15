@@ -1,41 +1,81 @@
 ---
+{% set wss_clients = frps_clients | selectattr('protocol', 'equalto', 'wss') | list %}
+{% set tcp_clients = frps_clients | selectattr('protocol', 'equalto', 'tcp') | list %}
+{% set tcp_proxies = frps_proxies | selectattr('type', 'equalto', 'tcp') | list %}
+{% set http_proxies = frps_proxies | selectattr('type', 'equalto', 'http') | list %}
+{% set public_ports = tcp_proxies | selectattr('expose', 'equalto', 'public') | list %}
+{% set path_base = '/' ~ path_to_internal_services_predefined_full %}
+{% set dashboard_domain = (domains_keys | default({}, true)).frps | default('', true) %}
+# Managed by Ansible: roles/install_vpn_caddy_frp. Changes made here are overwritten.
+# Nothing is public unless a client asks for it: wss clients come through
+# Caddy (443), the dashboard is on the host's 127.0.0.1.
 
 services:
   frps:
-    image: snowdreamtech/frps
+    image: {{ frps_image }}:{{ frps_image_tag }}
     container_name: ${SERVICE_NAME}
+    command: ["-c", "/etc/frp/frps.toml"]
     cpus: 0.5
     mem_limit: 200m
     ports:
-      - ${FRPS_SERVER_PORT}:${FRPS_SERVER_PORT}
-      - "${FRPS_RANGE_PORTS_2_START}-${FRPS_RANGE_PORTS_2_END}:${FRPS_RANGE_PORTS_2_START}-${FRPS_RANGE_PORTS_2_END}/tcp"
-    env_file:
-      - .env
+      # ssh -L 7500:127.0.0.1:7500 <this host>, then http://127.0.0.1:7500
+      # (and https://<domains_keys.frps> where it is set)
+      - "127.0.0.1:${FRPS_DASHBOARD_PORT}:${FRPS_DASHBOARD_PORT}"
+{% if tcp_clients | length > 0 %}
+      # frpc with `protocol: tcp`: {{ tcp_clients | map(attribute='client') | join(', ') }}
+      - "${FRPS_SERVER_PORT}:${FRPS_SERVER_PORT}"
+{% endif %}
+{% for proxy in tcp_proxies if proxy.expose in ['loopback', 'public'] %}
+      # {{ proxy.client_name }}
+      - "{{ '127.0.0.1:' if proxy.expose == 'loopback' else '' }}{{ proxy.remote_port }}:{{ proxy.remote_port }}"
+{% endfor %}
     volumes:
-      - ./config-frps:/etc/frp
-      - certs:/etc/frp/certs
+      - ./config-frps:/etc/frp:ro
     networks:
       - {{ docker_vpn_network }}
     labels:
-      caddy: "${SERVICE_DOMAIN}{% if frp_web_external_port is defined and frp_web_external_port %}:${EXTERNAL_PORT}{% endif %}"
-      {% raw %}caddy.0_reverse_proxy: "{{ upstreams ${SERVICE_PORT_INTERNAL} }}"{% endraw %}
-      {% for port in range(frp_range_ports_1_start, frp_range_ports_1_end + 1) %}
-
-      caddy.{{ loop.index }}_handle_path: "/{{ path_to_internal_services_predefined_full }}/${SERVICE_NAME}/proxy/web/{{ port }}/*"
-      caddy.{{ loop.index }}_handle_path.reverse_proxy: {% raw %}"{{ upstreams {% endraw %}{{port}}{% raw %} }}"{% endraw %}
-      {% endfor %}
-
-      caddy.9999_handle_path: "/{{ path_to_internal_services_predefined_full }}/frps_exporter/*"
-      {% raw %}caddy.9999_handle_path.reverse_proxy: "{{ upstreams ${SERVICE_PORT_INTERNAL} }}"{% endraw %}
-
-
+{% if public_ports | length > 0 or tcp_clients | length > 0 %}
+      # ufw-docker-automated: allow what is published beyond 127.0.0.1.
+      UFW_MANAGED: "TRUE"
+{% endif %}
+      caddy: "${SERVICE_DOMAIN}"
+{% if frps_metrics_users | length > 0 %}
+      # Prometheus: frps_web_telemetry_path
+      caddy.0_handle_path: "{{ path_base }}/frps_exporter/*"
+      caddy.0_handle_path.basic_auth: ""
+{%   for user in frps_metrics_users %}
+      caddy.0_handle_path.basic_auth.{{ user.name }}: "${BASIC_AUTH_METRICS_{{ user.name | upper }}}"
+{%   endfor %}
+      {% raw %}caddy.0_handle_path.reverse_proxy: "{{ upstreams ${FRPS_METRICS_PORT} }}"{% endraw +%}
+{% endif %}
+{% if wss_clients | length > 0 %}
+      # frpc with `protocol: wss` (frp's fixed path): {{ wss_clients | map(attribute='client') | join(', ') }}
+      caddy.1_handle: "/~!frp"
+      {% raw %}caddy.1_handle.reverse_proxy: "{{ upstreams ${FRPS_SERVER_PORT} }}"{% endraw +%}
+{% endif %}
+{% for proxy in tcp_proxies if proxy.caddy_path %}
+      # {{ proxy.client_name }}
+      caddy.{{ 10 + loop.index }}_handle_path: "{{ path_base }}/${SERVICE_NAME}/proxy/web/{{ proxy.remote_port }}/*"
+{%   if proxy.basic_auth | length > 0 %}
+      caddy.{{ 10 + loop.index }}_handle_path.basic_auth: ""
+{%     for user in proxy.basic_auth %}
+      caddy.{{ 10 + loop.index }}_handle_path.basic_auth.{{ user.name }}: "${BASIC_AUTH_PROXY_{{ proxy.remote_port }}_{{ user.name | upper }}}"
+{%     endfor %}
+{%   endif %}
+      caddy.{{ 10 + loop.index }}_handle_path.reverse_proxy: {% raw %}"{{ upstreams {% endraw %}{{ proxy.remote_port }}{% raw %} }}"{% endraw +%}
+{% endfor %}
+{% if dashboard_domain | length > 0 %}
+      # The dashboard on domains_keys.frps, behind its own login (frp_dashboard_user)
+      caddy_0: "${FRPS_DASHBOARD_DOMAIN}"
+      {% raw %}caddy_0.reverse_proxy: "{{ upstreams ${FRPS_DASHBOARD_PORT} }}"{% endraw +%}
+{% endif %}
+{% for proxy in http_proxies %}
+      # {{ proxy.client_name }}: frp routes by the Host header Caddy passes on
+      caddy_{{ loop.index }}: "{{ proxy.custom_domains | join(', ') }}"
+      {% raw %}caddy_{% endraw %}{{ loop.index }}{% raw %}.reverse_proxy: "{{ upstreams ${FRPS_VHOST_HTTP_PORT} }}"{% endraw +%}
+{% endfor %}
     restart: unless-stopped
 
 networks:
   {{ docker_vpn_network }}:
     external: true
-
-volumes:
-  certs:
-    external: true
-    name: caddy_caddy-certs

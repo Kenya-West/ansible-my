@@ -15,3 +15,8 @@ resolve_host_relations_source: "{{ host_relations | default({}, true) }}"
 
 # The priority of a relation host without one; the lowest value wins.
 resolve_host_relations_default_priority: 100
+
+# The host whose relations resolve_host_relations_source holds, named in the
+# messages. Set it when resolving another host's relations, e.g.
+# `hostvars[client].host_relations` from the server the client relates to.
+resolve_host_relations_subject: "{{ inventory_hostname }}"

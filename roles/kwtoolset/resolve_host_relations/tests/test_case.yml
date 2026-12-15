@@ -13,6 +13,8 @@
     that:
       - resolve_host_relations_host == case.host
       - resolve_host_relations_hosts == case.hosts
+      - case.entries is not defined or resolve_host_relations_entries == case.entries
     fail_msg: >-
       Expected {{ case.host }} / {{ case.hosts }}, got
       {{ resolve_host_relations_host }} / {{ resolve_host_relations_hosts }}
+      / {{ resolve_host_relations_entries }}

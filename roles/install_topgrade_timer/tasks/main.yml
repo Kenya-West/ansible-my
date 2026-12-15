@@ -1,0 +1,117 @@
+---
+# tasks file for roles/install_topgrade_timer
+# topgrade comes from deb-get; the package name is taken from packages_deb_list
+- name: Require topgrade in packages_deb_list
+  ansible.builtin.assert:
+    that: topgrade_deb_package in (packages_deb_list | default([]))
+    fail_msg: >-
+      `{{ topgrade_deb_package }}` is not in packages_deb_list, so deb-get
+      would not install it (inventory/group_vars/general_vps_prepare/packages_deb.yaml).
+  when: role_state == 'present'
+
+- name: Check that deb-get is installed
+  ansible.builtin.shell: "command -v deb-get"
+  register: topgrade_debget_installed
+  changed_when: false
+  failed_when: false
+  when: role_state == 'present'
+
+- name: Fail if deb-get is not installed
+  ansible.builtin.fail:
+    msg: >-
+      deb-get is not installed, cannot install topgrade.
+      Run playbooks/base/debget.yaml first.
+  when:
+    - role_state == 'present'
+    - topgrade_debget_installed.rc != 0
+
+- name: Check that topgrade is installed
+  ansible.builtin.shell: "command -v topgrade"
+  register: topgrade_installed
+  changed_when: false
+  failed_when: false
+  when: role_state == 'present'
+
+- name: Install topgrade with deb-get
+  ansible.builtin.include_role:
+    name: install_packages_deb
+  vars:
+    packages_deb_list: "{{ [topgrade_deb_package] }}"
+    packages_deb_skip_list: []
+  when:
+    - role_state == 'present'
+    - topgrade_installed.rc != 0
+
+- name: Check that topgrade is installed after deb-get
+  ansible.builtin.shell: "command -v topgrade"
+  register: topgrade_installed_after
+  changed_when: false
+  failed_when: false
+  when:
+    - role_state == 'present'
+    - topgrade_installed.rc != 0
+
+- name: Fail if topgrade is still not installed
+  ansible.builtin.fail:
+    msg: "deb-get did not install {{ topgrade_deb_package }}; check `deb-get install {{ topgrade_deb_package }}` on the host."
+  when:
+    - role_state == 'present'
+    - topgrade_installed.rc != 0
+    - topgrade_installed_after.rc != 0
+
+- name: Reconcile topgrade service and timer
+  ansible.builtin.include_role:
+    name: kwtoolset/systemd_timer
+  vars:
+    topgrade_exec_args: >-
+      --allow-root --yes --no-retry --no-self-update
+      {% for step in topgrade_disable_steps %}--disable {{ step | quote }} {% endfor %}
+      {{ topgrade_extra_args | map('quote') | join(' ') }}
+    systemd_timer_state: "{{ role_state }}"
+    systemd_timer_units:
+      - name: "{{ topgrade_unit_name }}"
+        type: service
+        scope: system
+        user: root
+        path: "{{ topgrade_systemd_unit_path }}"
+        manage_state: false
+        enabled: false
+        Unit:
+          Description: "Topgrade automatic software updates"
+          Documentation: "https://github.com/topgrade-rs/topgrade"
+          Wants: network-online.target
+          # Serialize with unattended-upgrades (apt-daily*.service): both take the dpkg lock.
+          # A start job waits while the other unit is running instead of failing on the lock.
+          After: "network-online.target {{ topgrade_apt_units | join(' ') }}"
+          Before: "{{ topgrade_apt_units | join(' ') }}"
+          ConditionPathExists: "{{ topgrade_binary_path }}"
+        Service:
+          Type: oneshot
+          SyslogIdentifier: "{{ topgrade_unit_name }}"
+          User: root
+          Environment:
+            - "DEBIAN_FRONTEND=noninteractive"
+            - "HOME=/root"
+            - "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+          ExecStart: "{{ topgrade_binary_path }} {{ topgrade_exec_args | trim | regex_replace('\\s+', ' ') }}"
+          TimeoutStartSec: "{{ topgrade_timeout }}"
+          Nice: "10"
+          IOSchedulingClass: best-effort
+          IOSchedulingPriority: "7"
+      - name: "{{ topgrade_unit_name }}"
+        type: timer
+        scope: system
+        user: root
+        path: "{{ topgrade_systemd_unit_path }}"
+        enabled: "{{ topgrade_enabled | bool }}"
+        state: "{{ 'started' if topgrade_enabled | bool else 'stopped' }}"
+        Unit:
+          Description: "Schedule Topgrade automatic software updates"
+          Documentation: "https://github.com/topgrade-rs/topgrade"
+        Timer:
+          Unit: "{{ topgrade_unit_name }}.service"
+          OnCalendar: "{{ topgrade_calendar }}"
+          RandomizedDelaySec: "{{ topgrade_randomized_delay }}"
+          Persistent: "true"
+        Install:
+          WantedBy: timers.target

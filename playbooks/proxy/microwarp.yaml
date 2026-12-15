@@ -1,6 +1,6 @@
 ---
 - name: Install MicroWARP
-  hosts: vpn_caddy
+  hosts: vpn_node
 
   roles:
     - install_vpn_caddy_microwarp

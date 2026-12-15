@@ -1,0 +1,74 @@
+# Node-side settings. Defaults for the role's settings are in
+# roles/install_vpn_caddy_remna/defaults/main.yml; this file holds the node
+# configuration and overrides. See the role README for their documentation.
+#
+# A value of remna_protocol_types (group_vars/all/0_defaults/protocols.yaml).
+remna_node_primary_protocol_type: "{{ remna_protocol_types.vless_reality_tcp }}"
+
+remna_node_use_dns01_cloudflare: true
+
+remna_node_control_port: 48540
+remna_node_name_in_panel: "{{ inventory_hostname }}"
+
+# Address and port the panel reaches the node at. The port follows the compose:
+# EXTERNAL_PORT when one is published, NODE_PORT otherwise.
+remna_node_panel_address: >-
+  {{
+    (domains_keys.remna_node
+     | selectattr('type', 'equalto', remna_node_domain_types_allowlist.unique.type)
+     | map(attribute='domain')
+     | first
+     | mandatory('remna_node_panel_address: no domain found in domains_keys.remna_node for type ' ~ remna_node_domain_types_allowlist.unique.type))
+  }}
+
+# Two-letter country code shown in the panel, or XX for none.
+remna_node_panel_country_code: "{{ country_code_upper }}"
+
+# Inbounds of the config profile activated on this node, by their base tags
+# (VLESS_TCP_REALITY; the panel derives VLESS_TCP_REALITY_REVERSE_RU and the
+# like from them). Empty means every inbound of the profile.
+remna_node_panel_inbounds: []
+
+# The exclusive config profile of a node of the vps_exclusive group: the name
+# of one of its panel's vpn_server_remnawave_config_profiles_exclusive. Its
+# config profile, hosts and squads are then that profile's rather than the
+# ones of its location.
+remna_node_panel_exclusive_profile: ''
+
+# ---------------------------------------------------------------------------
+# Hops between nodes and the egress interface: remna_node_hops
+# ---------------------------------------------------------------------------
+
+# Set per node in host_vars/<node>/vpn_node/remna.yaml; nothing here turns
+# anything on. The panel (roles/configure_remnawave_panel_generate_setup)
+# reads `from`, `hidden` and `publish_direct`; the node's own remna role reads
+# `egress`.
+#
+#   remna_node_hops:
+#     from:                    # the Ansible hosts this node takes traffic from
+#       - play2go-de-7         # a hostname, or
+#       - host: kimaro-de-11   # {host, hidden}
+#         hidden: false        # publishes "<this node> | by kimaro-de-11"
+#                              # (both global: kimaro-de-11's own exit name)
+#         show_entry: false    # ... under this node's name alone
+#     hidden: true             # what a relation without `hidden` is
+#     publish_direct: false    # keep this node's own hosts too
+#     egress:                  # a second address of this same machine
+#       interface: ens4        # outgoing traffic leaves through its address
+#       family: ipv4           # ipv4 | ipv6 | dual
+#       gateway: auto          # auto, or the gateway of that interface
+#
+# A hidden node carries on whatever its upstream would send out itself:
+# EU-2 with `from: [EU-1]` makes the host "EU-1" exit at EU-2, and "EU-1 | by
+# RU-1" go RU-1 > EU-1 > EU-2. The cycle of relations, a hidden relation across
+# censorship geos and one into an exclusive node fail the panel run. Clients
+# and upstream nodes keep connecting to ansible_host; only what leaves the
+# node goes out through the egress interface, so its two addresses are two
+# hops of their own.
+remna_node_hops_defaults:
+  hidden: true
+  show_entry: true
+  publish_direct: false
+  egress:
+    family: ipv4
+    gateway: auto

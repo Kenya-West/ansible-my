@@ -16,25 +16,21 @@ setup_node_inventory_files: >-
 # offer the base domains already in use and to suggest location indexes.
 setup_node_scan_domains_file: 1_domains.yaml
 
-# A host on a local network (a laptop, a home server) instead of a hosted one:
-# its name is free (no <provider>-<country>-<index>), so the country is asked
-# and written as country_code; its own domain is <hostname>.<local suffix>
-# with no DNS records, and it has no hosting bill. The groups for it are set
-# by playbooks/ansible/node/add_host_local.yaml.
-setup_node_local: false
+# A private origin (LAN device or hosted behind private routing/a proxy): the
+# name is free, country_code is written explicitly, and the wizard does not
+# provision public DNS, certificates, relay access or billing metadata.
+setup_node_private: false
 
-# The suffix of a local host's own domain (domains_keys.main), offered at the
-# prompt: `local` resolves through mDNS (Avahi) on the network once
-# playbooks/base/hostname.yaml has named the machine after the host.
-setup_node_local_domain_default: local
+# Internal hostname suffix. The wizard does not provision name resolution.
+setup_node_private_domain_default: local
 # A hostname, or a suffix of one or more dot-separated labels.
-setup_node_local_name_pattern: '^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$'
-setup_node_local_domain_pattern: '^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)*[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$'
+setup_node_private_name_pattern: '^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$'
+setup_node_private_domain_pattern: '^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)*[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$'
 
-# Files of templates/host/0_all/ of this role not written: a local host has
-# no hosting bill, a hosted one takes country_code from its name.
+# Private onboarding skips billing; the public workflow derives country from
+# the hostname instead of rendering the explicit country file.
 setup_node_templates_skip: >-
-  {{ ['3_infrastructure.yaml.j2'] if setup_node_local | bool else ['0_country.yaml.j2'] }}
+  {{ ['3_infrastructure.yaml.j2'] if setup_node_private | bool else ['0_country.yaml.j2'] }}
 
 # Groups every new host joins, the ones offered at the prompt (value: label)
 # and the ones chosen when Enter is pressed.
@@ -42,11 +38,11 @@ setup_node_groups_required:
   - general_vps_prepare
   - domain_management
 setup_node_groups_optional:
-  vpn_caddy: "vpn_caddy - Remnawave node behind Caddy (VPN/proxy)"
+  vpn_node: "vpn_node - Remnawave node behind Caddy (VPN/proxy)"
   analytics_node: "analytics_node - exporters feeding the analytics server"
   backup_restic_node: "backup_restic_node - Autorestic backups of the host"
 setup_node_groups_optional_default:
-  - vpn_caddy
+  - vpn_node
   - analytics_node
   - backup_restic_node
 

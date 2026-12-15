@@ -18,7 +18,9 @@ Defaults:
 The privileged helper is rendered directly from the role template to
 `/usr/local/libexec/ansible-certcopy/copy.sh`, owned by root in a root-owned
 non-user-writable directory. `/etc/sudoers.d/ansible-certcopy` permits only this
-helper **without arguments**, with `NOPASSWD` and no TTY requirement. The user
+helper **without arguments**, with `NOPASSWD` and no TTY requirement (the
+`!requiretty` line is left out under sudo-rs, which rejects it and never requires
+a TTY). The user
 service invokes `sudo -n`; it must not set `NoNewPrivileges=yes` or namespace
 hardening that prevents sudo. Keep helper paths outside user-writable
 locations. This retains access to root-owned shared certificates without giving

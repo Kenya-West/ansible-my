@@ -1,0 +1,66 @@
+---
+- name: Require an ordered list of systemd units
+  ansible.builtin.assert:
+    that:
+      - benchmarks_pause_systemd_units is sequence
+      - benchmarks_pause_systemd_units is not string
+      - benchmarks_pause_systemd_units is not mapping
+    fail_msg: benchmarks_pause_systemd_units must be a list of systemd unit names.
+    quiet: true
+
+- name: Validate each systemd unit name
+  ansible.builtin.assert:
+    that:
+      - item is string
+      - item is match('^[A-Za-z0-9:_.@\\\\-]+[.](service|socket|timer)\\Z')
+    fail_msg: Use individual systemd .service, .socket, or .timer names.
+    quiet: true
+  loop: "{{ benchmarks_pause_systemd_units }}"
+
+- name: Snapshot systemd unit states before stopping any units
+  ansible.builtin.command:
+    argv:
+      - systemctl
+      - --system
+      - show
+      - --all
+      - --property=LoadState,ActiveState,Job
+      - --
+      - "{{ item }}"
+  loop: "{{ benchmarks_pause_systemd_units }}"
+  register: benchmarks_systemd_snapshot
+  changed_when: false
+
+- name: Require known, stable systemd unit states
+  ansible.builtin.assert:
+    that:
+      - "'Job=' in item.stdout_lines"
+      - >-
+        'ActiveState=inactive' in item.stdout_lines
+        or 'ActiveState=failed' in item.stdout_lines
+        or ('ActiveState=active' in item.stdout_lines and 'LoadState=loaded' in item.stdout_lines)
+    fail_msg: >-
+      Cannot safely pause {{ item.item }} ({{ item.stdout_lines | join(', ') }}).
+      Each unit must have a stable state and be loadable if active.
+    quiet: true
+  loop: "{{ benchmarks_systemd_snapshot.results }}"
+  loop_control:
+    label: "{{ item.item }}"
+
+- name: Record the units to restore before attempting any stops
+  ansible.builtin.set_fact:
+    benchmarks_systemd_units_to_restore: >-
+      {{ benchmarks_systemd_snapshot.results
+         | selectattr('stdout_lines', 'contains', 'ActiveState=active')
+         | map(attribute='item') | list }}
+
+- name: Stop previously active systemd units in list order
+  ansible.builtin.command:
+    argv:
+      - systemctl
+      - --system
+      - stop
+      - --
+      - "{{ item }}"
+  loop: "{{ benchmarks_systemd_units_to_restore }}"
+  changed_when: true

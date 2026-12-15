@@ -1,0 +1,91 @@
+---
+# Register the Remnawave superadmin on a fresh panel, sign in on any other.
+# Output: _crpc_jwt (empty in check mode on a panel not registered yet)
+
+- name: Wait for the panel API
+  ansible.builtin.uri:
+    url: "{{ crpc_panel_api_url }}/api/auth/status"
+    headers: "{{ crpc_panel_headers }}"
+    return_content: true
+  register: _crpc_auth_status
+  until: _crpc_auth_status.status == 200
+  retries: "{{ crpc_panel_wait_retries }}"
+  delay: "{{ crpc_panel_wait_delay }}"
+  check_mode: false
+
+- name: Check the superadmin credentials
+  ansible.builtin.assert:
+    that:
+      - vpn_server_remnawave_admin_username | default('') | length > 0
+      - vpn_server_remnawave_admin_password | default('') is match('^(?=.*?[A-Z])(?=.*?[a-z])(?=.*?[0-9]).{24,}$')
+    fail_msg: >-
+      vpn_server_remnawave_admin_username and vpn_server_remnawave_admin_password
+      must be set (run this role's generate phase first: tag credentials); the
+      password needs 24+ characters with upper and lower case letters and digits.
+    quiet: true
+
+- name: Register the superadmin on the fresh panel
+  ansible.builtin.uri:
+    url: "{{ crpc_panel_api_url }}/api/auth/register"
+    method: POST
+    headers: "{{ crpc_panel_headers }}"
+    body_format: json
+    body:
+      username: "{{ vpn_server_remnawave_admin_username }}"
+      password: "{{ vpn_server_remnawave_admin_password }}"
+    status_code: [201]
+  register: _crpc_register
+  when: _crpc_auth_status.json.response.isRegisterAllowed | bool
+  changed_when: true
+  no_log: true
+
+- name: Sign in as the superadmin
+  ansible.builtin.uri:
+    url: "{{ crpc_panel_api_url }}/api/auth/login"
+    method: POST
+    headers: "{{ crpc_panel_headers }}"
+    body_format: json
+    body:
+      username: "{{ vpn_server_remnawave_admin_username }}"
+      password: "{{ vpn_server_remnawave_admin_password }}"
+    status_code: [200, 400, 401, 403, 404]
+  register: _crpc_login
+  when: not (_crpc_auth_status.json.response.isRegisterAllowed | bool)
+  check_mode: false
+  no_log: true
+
+- name: Stop when the panel refuses the superadmin credentials
+  ansible.builtin.fail:
+    msg: >-
+      The panel already has a superadmin and refused
+      vpn_server_remnawave_admin_username/_password (HTTP {{ _crpc_login.status }}:
+      {{ _crpc_login.json.message | default('') }}). Put the right credentials in
+      host_vars, or reset the superadmin with the panel CLI
+      (docker exec -it remnawave remnawave, "Reset superadmin") and run again.
+  when:
+    - _crpc_login is not skipped
+    - _crpc_login.status != 200
+
+- name: Keep the superadmin session token
+  ansible.builtin.set_fact:
+    _crpc_jwt: >-
+      {{ (_crpc_register.json.response.accessToken | default(''))
+         if _crpc_register is not skipped
+         else (_crpc_login.json.response.accessToken | default('')) }}
+  no_log: true
+
+# The panel takes an admin session token only from its own web UI, which it
+# recognises by this header; anything else must use an API token.
+- name: Build the headers of the superadmin calls
+  ansible.builtin.set_fact:
+    _crpc_admin_headers: >-
+      {{ crpc_panel_headers | combine({'Authorization': 'Bearer ' ~ _crpc_jwt,
+                                       'X-Remnawave-Client-Type': 'browser'}) }}
+  no_log: true
+
+- name: Note that check mode cannot sign in to a panel it would register
+  ansible.builtin.debug:
+    msg: >-
+      Check mode: the superadmin {{ vpn_server_remnawave_admin_username }} would be
+      registered; the panel tokens and the node SECRET_KEY are not read.
+  when: _crpc_jwt | length == 0

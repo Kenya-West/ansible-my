@@ -1,0 +1,85 @@
+---
+# Run with `-e bootstrap_user=root --ask-pass` for a fresh VPS. Do NOT pass
+# `-e ansible_user=...`: extra vars beat set_fact, so the switch below would
+# never happen.
+
+# Step 0: Connect as the bootstrap user (e.g. root + password) if one was given
+- hosts: all
+  gather_facts: false
+  tasks:
+    - name: Use bootstrap user for the initial connection
+      ansible.builtin.set_fact:
+        ansible_user: "{{ bootstrap_user }}"
+      when: bootstrap_user is defined
+
+# Step 1: Bootstrap VPS preparation
+- import_playbook: ../bootstrap/users.yaml
+- import_playbook: ../bootstrap/keys.yaml
+
+# Switch to standard_user + key before password auth gets disabled, so a broken
+# key fails here while root/password still works
+- hosts: all
+  gather_facts: false
+  tasks:
+    - name: Switch connection to the standard user
+      ansible.builtin.set_fact:
+        ansible_user: "{{ standard_user }}"
+
+    - name: Drop the bootstrap user connection
+      ansible.builtin.meta: reset_connection
+
+    - name: Verify key login works as the standard user
+      ansible.builtin.ping:
+
+- import_playbook: ../bootstrap/ssh_ports.yaml
+- import_playbook: ../bootstrap/disable_password_auth.yaml
+- import_playbook: ../bootstrap/fail2ban.yaml
+
+# Step 2: System maintenance
+- import_playbook: ../base/gai_prefer_ipv4.yaml
+- import_playbook: ../base/deb_mirrors.yaml
+- import_playbook: ../maintenance/update.yaml
+- import_playbook: ../maintenance/reboot.yaml
+
+# Delay for reconnection
+- hosts: all
+  gather_facts: false
+  tasks:
+    - name: Wait for system to reconnect
+      ansible.builtin.wait_for_connection:
+        delay: "{{ reconnect_initial_delay | default(60) }}"
+        sleep: "{{ reconnect_sleep | default(10) }}"
+        timeout: "{{ reconnect_timeout | default(600) }}"
+
+# Step 3: Base packages and configuration
+- import_playbook: ../base/packages.yaml
+- import_playbook: ../base/packages_extrepo.yaml
+- import_playbook: ../base/packages_ppa.yaml
+- import_playbook: ../base/eget.yaml
+- import_playbook: ../maintenance/copy_binaries_to_hosts.yaml
+- import_playbook: ../base/debget.yaml
+- import_playbook: ../base/packages_deb.yaml
+- import_playbook: ../base/python_mirrors.yaml
+- import_playbook: ../base/packages_python_concurrent.yaml
+- import_playbook: ../base/docker.yaml
+- import_playbook: ../base/docker_mirrors.yaml
+- import_playbook: ../base/docker_prune_timer.yaml
+- import_playbook: ../base/topgrade_timer.yaml
+- import_playbook: ../base/unattended_upgrades.yaml
+- import_playbook: ../base/ohmyposh.yaml
+- import_playbook: ../base/bash_default.yaml
+- import_playbook: ../base/bash.yaml
+- import_playbook: ../base/powershell_modules.yaml
+- import_playbook: ../base/powershell_profile.yaml
+- import_playbook: ../base/mise.yaml
+- import_playbook: ../base/editor.yaml
+- import_playbook: ../base/doas.yaml
+- import_playbook: ../base/micro.yaml
+- import_playbook: ../base/broot.yaml
+- import_playbook: ../base/btop.yaml
+- import_playbook: ../base/hostname.yaml
+- import_playbook: ../base/journals.yaml
+- import_playbook: ../base/locale.yaml
+- import_playbook: ../base/clear_cache.yaml
+- import_playbook: ../base/logs.yaml
+- import_playbook: ../scenarios/backup_show_keys.yaml

@@ -1,0 +1,82 @@
+# Service tiers: which nodes a user of each tier may use. They live where both
+# the nodes and the servers see them and say nothing about any panel or bot:
+# the Remnawave panel turns them into inbounds and internal squads
+# (group_vars/vpn_server_remnawave/tiers.yaml), and a bot selling them reads
+# the same list.
+#
+# Each tier is {name, level, title, description}:
+#   name         1 to 31 lowercase letters and digits. It is part of inbound
+#                tags (VLESS_TCP_REALITY_TIER_PRO) and squad tags (TIER:PRO),
+#                so renaming a tier is retiring it and adding another.
+#   level        required, a positive integer: how strong the tier is. A tier
+#                covers every tier of a lower level - its users reach every
+#                node those reach - so 15 covers 14, 13, ... 1. Tiers may share
+#                a level, for tiers of their own purpose: they cover the same
+#                lower tiers, but not each other. The named tiers start at 11;
+#                10 and below are room for tiers to come, and count like any.
+#                No tier is special: the strongest covers all the others only
+#                because every other is lower. Not an id: list order does not
+#                matter.
+#   title        what people see: the internal squad's name by default.
+#   description  free text, for whatever presents the tiers.
+#
+# Exclusive config profiles (Xenus-team, ...) are no tier's: they stay with
+# their own squads.
+vpn_tiers:
+  - name: basic
+    level: 11
+    title: Basic
+    description: Essential locations
+  - name: plus
+    level: 12
+    title: Plus
+    description: More locations
+  - name: pro
+    level: 13
+    title: Pro
+    description: Premium locations
+  - name: ultra
+    level: 14
+    title: Ultra
+    description: Every location
+
+# Reverse users - people abroad who want the IP of a censored country - buy
+# the same tiers, as a line of their own per such country: Basic-Reverse-RU,
+# ..., Ultra-Reverse-RU, each with the level of its tier. A line exists for
+# every censored country some node is in, and for no other: a node's country
+# comes from its hostname (country_code.yaml), its region and censorship geo
+# from regions.yaml (ru -> russia -> RU; de -> europe -> global, no line).
+# With nodes in Russia only, there is only the -Reverse-RU line.
+#
+#   enabled  whether reverse users get lines of tiers at all
+#   title    the name of a tier of a line: {name}, {title} of the tier,
+#            {code} the region code upper-cased (RU), {geo} the geo (russia)
+vpn_tiers_reverse:
+  enabled: true
+  title: '{title}-Reverse-{code}'
+
+# The tiers a node is for, unless its host_vars say otherwise in
+# vpn_node_tiers (which replaces each key it sets). A node admits tiers, and
+# is then reached by every tier covering an admitted one:
+#
+#   allow      tiers admitted by name
+#   min_level  tiers admitted by level: this level and above, included
+#   max_level  tiers admitted by level: up to this level, included (stronger
+#              tiers still reach the node, covering the ones admitted)
+#   deny       tiers that do not reach the node, exactly those, whatever the
+#              rest says
+#
+# allow and the levels add up; a node admitting nothing in particular admits
+# every tier. Examples, in host_vars/<node>/...:
+#   vpn_node_tiers: {allow: [pro]}                  # pro, ultra
+#   vpn_node_tiers: {min_level: 13}                 # pro, ultra
+#   vpn_node_tiers: {deny: [basic, plus]}           # pro, ultra
+#   vpn_node_tiers: {allow: [ultra]}                # ultra
+#   vpn_node_tiers: {deny: [pro]}                   # basic, plus, ultra
+#   vpn_node_tiers: {allow: [pro], deny: [ultra]}   # pro only
+#
+# A node no tier reaches is refused. Nodes behind one domain (round robin)
+# must be reached by the same tiers.
+vpn_node_tiers_defaults:
+  allow: []
+  deny: []

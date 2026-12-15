@@ -44,6 +44,14 @@
       {%-   endif -%}
       {%- endfor -%}
       {{ ips | to_json }}
+    setup_node_scan_existing_ssh_endpoints: >-
+      {%- set endpoints = [] -%}
+      {%- for h in groups['all'] | default([]) if hostvars[h].ansible_connection | default('ssh') != 'local' -%}
+      {%-   set host = hostvars[h].ansible_host | default(h) | string | setup_node_normalize_ssh_address -%}
+      {%-   set port = (hostvars[h].ansible_port | default(hostvars[h].ansible_ssh_port | default(22))) | int -%}
+      {%-   set _ = endpoints.append([host, port]) -%}
+      {%- endfor -%}
+      {{ endpoints }}
 
 - name: Validate the panel domain catalogs found in the inventory
   ansible.builtin.assert:

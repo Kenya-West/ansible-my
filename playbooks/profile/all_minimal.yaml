@@ -1,0 +1,36 @@
+---
+# Bootstrap and deploy any host, server or node, in one run: bootstrap_minimal.yaml,
+# then the deploy plays of server_minimal.yaml and node_minimal.yaml, each once.
+# Every deploy play targets its own group, so a host runs only what its groups
+# ask for, and --limit <hostname> works as for the separate profiles.
+#
+# The server plays run before the node plays: a node reads the node secret key
+# of its Remnawave panel, which the panel play obtains and keeps for the rest of
+# the run, so a new panel and its nodes can be set up together.
+#
+# Not included, run by hand: the Telegram bots (remna_tgbot_*.yaml) and the
+# panel setup (remnawave_generate_all.yaml, preview it with --check --diff first).
+
+- import_playbook: bootstrap_minimal.yaml
+
+# Step 0: Add domains for host and setup webserver
+- import_playbook: ../dns/set_record_host.yaml
+- import_playbook: ../reverse_proxy/caddy.yaml
+
+# Step 1: Servers
+- import_playbook: ../anti_censorship/server/remna.yaml
+- import_playbook: ../anti_censorship/server/remna_subpage.yaml
+- import_playbook: ../scenarios/install_analytics_on_server.yaml
+- import_playbook: ../backup/server/restic.yaml
+
+# Step 2: Nodes
+- import_playbook: ../observability/node/node_exporter.yaml
+- import_playbook: ../observability/node/pushgateway.yaml
+- import_playbook: ../anti_censorship/node/remna.yaml
+- import_playbook: ../anti_censorship/node/zapret.yaml
+- import_playbook: ../reverse_proxy/certcopy.yaml
+- import_playbook: ../reverse_proxy/cover.yaml
+- import_playbook: ../vpn/warp.yaml
+
+# Step 3: Final configuration
+- import_playbook: ../networking/ufw_docker.yaml

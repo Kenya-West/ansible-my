@@ -1,0 +1,50 @@
+---
+# Write values into the host's host_vars files and make them the values of
+# the rest of the run.
+#
+# Input: _crpc_fill  [{path: [var] | [var, index, key], value, force, file,
+#                     comment}] (see crpc_fill_files in filter_plugins/crpc.py)
+
+- name: Find the host_vars files of the host
+  ansible.builtin.find:
+    paths: "{{ crpc_host_vars_dir }}"
+    patterns: ["*.yaml", "*.yml"]
+    recurse: true
+  delegate_to: localhost
+  become: false
+  check_mode: false
+  register: _crpc_hv_find
+
+- name: Work out the new content of the files
+  ansible.builtin.set_fact:
+    _crpc_new_files: >-
+      {{ dict(_crpc_paths | zip(query('ansible.builtin.file', *_crpc_paths, rstrip=false)))
+         | crpc_fill_files(_crpc_fill, crpc_host_vars_dir ~ '/' ~ crpc_default_file, crpc_host_vars_dir) }}
+  vars:
+    _crpc_paths: "{{ _crpc_hv_find.files | map(attribute='path') | sort }}"
+  no_log: true
+
+- name: Write the values into the host_vars files
+  ansible.builtin.copy:
+    dest: "{{ item.key }}"
+    content: "{{ item.value }}"
+    mode: "{{ '0600' if item.key not in (_crpc_hv_find.files | map(attribute='path')) else omit }}"
+    backup: true
+  loop: "{{ _crpc_new_files | dict2items }}"
+  loop_control:
+    label: "{{ item.key | relpath(crpc_host_vars_dir) }}"
+  delegate_to: localhost
+  become: false
+  no_log: "{{ not (crpc_debug | default(false) | bool) }}"
+
+- name: Use the new values for the rest of the run
+  ansible.builtin.set_fact:
+    "{{ item.key }}": "{{ item.value }}"
+  loop: "{{ _crpc_fill | crpc_runtime_vars | dict2items }}"
+  loop_control:
+    label: "{{ item.key }}"
+  no_log: true
+
+- name: Remember what was filled
+  ansible.builtin.set_fact:
+    _crpc_filled: "{{ (_crpc_filled | default([])) + (_crpc_fill | map(attribute='path') | map('join', '.') | list) }}"

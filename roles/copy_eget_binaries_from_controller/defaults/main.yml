@@ -45,6 +45,21 @@ eget_sync_retry_delay: 10
 # tasks/place_binaries.yml.
 eget_host_bin_dir: /usr/local/bin
 
+# Also write {{ standard_user }}'s eget config on the host
+# (~/.config/eget/eget.toml), the same one install_packages_eget_inherelab
+# writes, and merge the copied packages into its installed.toml, at their paths
+# on the host, so that `eget update` there can update them later.
+# Callers that copy a few binaries (install_ufw_docker, update_ufw_docker.yaml)
+# pass a partial packages_binary_list, which would replace the host's full
+# config: they must set this to false.
+eget_write_host_config: true
+
+# Home of the user who owns eget's state on the host, and its installed.toml
+# there: the same as in install_eget_inherelab and
+# install_packages_eget_inherelab, whose defaults this role cannot see.
+eget_home: "/home/{{ standard_user }}"
+eget_installed_location: "{{ eget_home }}/.config/eget/installed.toml"
+
 # Concurrent package tasks for "eget install --all" (eget's
 # global.batch_concurrency): 0 = eget's auto (up to 6), 1 = serial.
 # eget names its download cache file after the asset + version + URL hash, not

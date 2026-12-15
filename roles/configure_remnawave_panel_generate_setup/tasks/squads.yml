@@ -1,16 +1,23 @@
 ---
-# Grant the internal squads of vpn_server_remnawave_internal_squads_inbounds the
-# inbounds of the config profiles their selectors pick (crpgs_model.squad_grants,
+# Grant the internal squads their inbounds (crpgs_model.squad_grants,
 # build_model.yml). Runs after the config profiles, which create the inbounds,
 # and before the nodes, which switch to them: a squad is how a user gets an
 # inbound, so a node moving to an inbound no squad holds yet would drop every
 # user it serves.
 #
-# Squads hold the users, so this only ever adds: an inbound already in a
-# squad stays whether the inventory grants it or not, and its tags are left
-# alone. A squad missing from the panel (a fresh panel) is created with the
-# inbounds granted. An inbound the panel deletes - a profile retired, a tag
-# renamed - leaves its squads by itself.
+# Two kinds of squads:
+#
+#   - the squads of vpn_server_remnawave_internal_squads_inbounds, made by hand
+#     and holding the users: only ever added to. An inbound already in such a
+#     squad stays whether the inventory grants it or not, and its tags are left
+#     alone. One missing from the panel (a fresh panel) is created.
+#   - the tier squads (vpn_tiers, vpn_server_remnawave_tiers): the role's own,
+#     carrying the primary tags and TIER:<NAME>. They hold exactly the inbounds
+#     of their tier, are renamed in place when their name changes, and are
+#     retired once their tier is gone (vpn_server_remnawave_tiers_squads_prune).
+#
+# An inbound the panel deletes - a profile retired, a tag renamed - leaves its
+# squads by itself.
 
 - name: Read the internal squads in the panel
   ansible.builtin.include_tasks: read_panel.yml
@@ -18,11 +25,13 @@
     crpgs_gather:
       internal_squads: {}
 
+# --- squads made by hand: only ever added to ---------------------------------
+
 - name: Work out the inbounds each squad is missing
   ansible.builtin.set_fact:
     crpgs_squads_plan: >-
       {%- set plan = [] -%}
-      {%- for grant in crpgs_model.squad_grants -%}
+      {%- for grant in crpgs_model.squad_grants if not grant.tier | default('') -%}
       {%-   set found = remnawave_gathered.internal_squads | selectattr('name', 'equalto', grant.squad) | list -%}
       {%-   set held = (found | first).inbounds | default([], true) | map(attribute='tag') | list if found else [] -%}
       {%-   set _ = plan.append({
@@ -54,6 +63,124 @@
   delegate_to: localhost
   register: crpgs_squads_applied
 
+# --- tier squads: the role's own ----------------------------------------------
+
+- name: Match the tier squads to the panel's
+  ansible.builtin.set_fact:
+    crpgs_tier_squads_plan: >-
+      {{
+        remnawave_gathered.internal_squads
+        | remnawave_plan_tier_squads(crpgs_model.squad_grants, crpgs_primary_tags,
+                                     vpn_server_remnawave_tiers_squads_prune)
+      }}
+
+- name: Report the tier squads left out
+  ansible.builtin.debug:
+    msg: >-
+      {{
+        crpgs_tier_squads_plan.apply | selectattr('left_out') | map(attribute='squad')
+        | map('regex_replace', '^', 'Tier squad ')
+        | map('regex_replace', '$', ' is not renamed into place: another squad of the panel has that name')
+        | list
+      }}
+  when: crpgs_tier_squads_plan.apply | selectattr('left_out') | list | length > 0
+
+# The module finds a squad by its name, so a squad found by its TIER tag under
+# an older name is renamed first. In --check nothing is renamed, and the
+# module, looking for the new name, would report a create: such squads are
+# only listed in the report below.
+- name: Rename the tier squads whose name changed
+  kenyawest.remnawave.api:
+    method: PATCH
+    path: /api/internal-squads
+    body:
+      uuid: "{{ item.uuid }}"
+      name: "{{ item.squad }}"
+  loop: "{{ crpgs_tier_squads_plan.apply | rejectattr('left_out') | selectattr('rename') | list }}"
+  loop_control:
+    label: "{{ item.current_name }} -> {{ item.squad }}"
+  delegate_to: localhost
+  changed_when: true
+
+- name: Give the tier squads exactly their inbounds and tags
+  kenyawest.remnawave.internal_squad:
+    name: "{{ item.squad }}"
+    inbounds: "{{ item.inbounds }}"
+    tags: "{{ crpgs_tags + [item.tag] }}"
+  loop: >-
+    {{
+      crpgs_tier_squads_plan.apply | rejectattr('left_out') | rejectattr('rename') | list
+      if ansible_check_mode else
+      crpgs_tier_squads_plan.apply | rejectattr('left_out') | list
+    }}
+  loop_control:
+    label: "{{ item.squad }} ({{ item.tag }}: {{ item.inbounds | length }} inbounds)"
+  delegate_to: localhost
+  register: crpgs_tier_squads_applied
+
+- name: Retire the tier squads whose tier is gone
+  kenyawest.remnawave.api:
+    method: DELETE
+    path: "/api/internal-squads/{{ item.uuid }}"
+  loop: "{{ crpgs_tier_squads_plan.retire }}"
+  loop_control:
+    label: "{{ item.name }} ({{ item.tag }}, {{ item.members }} members)"
+  delegate_to: localhost
+  changed_when: true
+
+# --- every user into one tier, on request -------------------------------------
+
+- name: Add every user to the squad of one tier
+  when: vpn_server_remnawave_tiers_assign_all_users | default('', true) | length > 0
+  vars:
+    crpgs_assign: >-
+      {{
+        crpgs_tier_squads_plan.apply
+        | selectattr('line', 'equalto', 'global')
+        | selectattr('tier', 'equalto', vpn_server_remnawave_tiers_assign_all_users)
+        | first | default({})
+      }}
+  block:
+    - name: The tier whose squad every user is added to must be one of the tiers
+      ansible.builtin.assert:
+        that:
+          - crpgs_assign | length > 0
+          - not crpgs_assign.left_out
+        fail_msg: >-
+          vpn_server_remnawave_tiers_assign_all_users is
+          '{{ vpn_server_remnawave_tiers_assign_all_users }}', which is no tier of
+          vpn_server_remnawave_tiers ({{ crpgs_model.tiers | map(attribute='tier') | unique | join(', ') }})
+          or whose squad could not be put in place.
+        quiet: true
+
+    - name: Count the users of the panel
+      kenyawest.remnawave.api:
+        path: /api/system/stats
+      delegate_to: localhost
+      register: crpgs_assign_stats
+
+    # A squad created by this run has its uuid in the module's result only.
+    - name: Queue adding every user to the squad
+      kenyawest.remnawave.api:
+        method: POST
+        path: "/api/internal-squads/{{ crpgs_assign_uuid }}/bulk-actions/add-users"
+      vars:
+        crpgs_assign_uuid: >-
+          {{
+            crpgs_assign.uuid
+            or (crpgs_tier_squads_applied.results | default([])
+                | selectattr('item.squad', 'equalto', crpgs_assign.squad)
+                | map(attribute='squad') | map(attribute='uuid') | first | default(''))
+          }}
+      delegate_to: localhost
+      changed_when: true
+      register: crpgs_assign_queued
+      when:
+        - crpgs_assign_uuid | length > 0
+        - crpgs_assign.members | int < crpgs_assign_stats.response.users.totalUsers | int
+
+# --- report ---------------------------------------------------------------------
+
 # One expression evaluating to a list, so each squad gets a line of its own.
 - name: Report what was applied
   ansible.builtin.debug:
@@ -61,7 +188,20 @@
       {{
         ['%d squads granted inbounds:' | format(crpgs_squads_granted | length)] + crpgs_squads_granted
         + ['%d squads created:' | format(crpgs_squads_created | length)] + crpgs_squads_created
+        + ['%d tier squads created or changed:' | format(crpgs_tier_changed | length)] + crpgs_tier_changed
+        + ['%d tier squads renamed:' | format(crpgs_tier_renamed | length)] + crpgs_tier_renamed
+        + ['%d tier squads retired:' | format(crpgs_tier_squads_plan.retire | length)]
+        + crpgs_tier_squads_plan.retire | map(attribute='name') | list
+        + ['%d stale tier squads kept (members, or prune is ignore):' | format(crpgs_tier_squads_plan.kept | length)]
+        + crpgs_tier_kept
+        + (['Every user is being added to ' ~ crpgs_assign_squad ~ ' (queued in the panel)']
+           if crpgs_assign_queued is defined and crpgs_assign_queued is changed else [])
       }}
+  # The raw writes of kenyawest.remnawave.api report "skipped" in --check;
+  # this report is where a would-change shows.
+  changed_when: >-
+    ansible_check_mode and (crpgs_tier_renamed | length > 0
+                            or crpgs_tier_squads_plan.retire | length > 0)
   vars:
     crpgs_squads_granted: >-
       {%- set out = [] -%}
@@ -70,3 +210,24 @@
       {%- endfor -%}
       {{ out }}
     crpgs_squads_created: "{{ crpgs_squads_plan | rejectattr('exists') | selectattr('missing') | map(attribute='squad') | list }}"
+    crpgs_tier_changed: >-
+      {%- set out = [] -%}
+      {%- for result in crpgs_tier_squads_applied.results | default([]) if result.changed -%}
+      {%-   set _ = out.append(result.item.squad ~ ' (' ~ result.item.tier ~ ', '
+                               ~ ('adopted, ' if result.item.adopt else '')
+                               ~ ('new' if not result.item.uuid else 'updated') ~ ')') -%}
+      {%- endfor -%}
+      {{ out }}
+    crpgs_tier_renamed: >-
+      {%- set out = [] -%}
+      {%- for item in crpgs_tier_squads_plan.apply | rejectattr('left_out') | selectattr('rename') -%}
+      {%-   set _ = out.append(item.current_name ~ ' -> ' ~ item.squad) -%}
+      {%- endfor -%}
+      {{ out }}
+    crpgs_tier_kept: >-
+      {%- set out = [] -%}
+      {%- for item in crpgs_tier_squads_plan.kept -%}
+      {%-   set _ = out.append(item.name ~ ' (' ~ item.tag ~ ', ' ~ item.members ~ ' members)') -%}
+      {%- endfor -%}
+      {{ out }}
+    crpgs_assign_squad: "{{ (crpgs_tier_squads_plan.apply | selectattr('line', 'equalto', 'global') | selectattr('tier', 'equalto', vpn_server_remnawave_tiers_assign_all_users) | first | default({})).squad | default('') }}"

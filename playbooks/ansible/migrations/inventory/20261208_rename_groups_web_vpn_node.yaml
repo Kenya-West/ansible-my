@@ -1,0 +1,577 @@
+---
+# Renames the inventory groups so that a group says either what a host runs or
+# which job it does:
+#
+#   caddy          -> web          every host running Caddy; servers are listed
+#                                  in [web] itself, the rest through children
+#   vpn_caddy      -> vpn_node     Remnawave nodes (a child of web)
+#   private_caddy  -> web_private  plain-HTTP private origins (a child of web)
+#   server_caddy   -> folded into [web]
+#
+# and removes the groups nothing targets or reads: servers_vpn,
+# servers_with_domains, non_vpn_node_global, non_vpn_node_russia,
+# vpn_remna_server_caddy, local_caddy, local, local_devices, newvps,
+# thirdparty, backup_backrest_server, external.
+#
+# What it does in the inventory directory (all of it declared as data in
+# `migrate_groups_rules`):
+#
+#   1. every *.ini file: renames the sections and the children entries,
+#      moves the hosts of a folded group into its target (unless a child of
+#      the target already has them), drops the removed groups with the comment
+#      lines right above them, makes sure [web:children] lists vpn_node and
+#      web_private, and renames the groups named in comment lines. A removed
+#      group that is the only group of a host is kept, with a warning; one
+#      whose [<group>:vars] still sets variables too. A file that would lose
+#      a host is not written.
+#   2. group_vars/<old>, group_vars/all/z_common_hosts_secrets/<old> and
+#      host_vars/<host>/<old>: renamed to <new>, merged into <new> when it
+#      already exists (identical files are dropped, a differing one is left in
+#      place and reported).
+#   3. host_vars: the keys of host_relations named after a renamed relation
+#      group (host_relations.vpn_caddy -> host_relations.vpn_node).
+#
+# Every file it rewrites is backed up next to itself (<file>.<stamp>~). It is
+# safe to re-run: a second run changes nothing.
+#
+# The tracked group_vars of this repository were moved by git; this playbook is
+# for the untracked inventory files, the host_vars and the secrets.
+#
+# Usage:
+#   ansible-playbook playbooks/ansible/migrations/inventory/20261208_rename_groups_web_vpn_node.yaml --check
+#   ansible-playbook playbooks/ansible/migrations/inventory/20261208_rename_groups_web_vpn_node.yaml
+#   ansible-playbook ... -e migrate_groups_inventory_dir=/path/to/inventory
+#
+# The engine reads and rewrites the files as text: nothing is re-emitted by a
+# YAML or INI dumper, so comments, order and blank lines survive.
+
+- name: Rename the web and VPN node inventory groups
+  hosts: localhost
+  connection: local
+  become: false
+  gather_facts: false
+
+  vars:
+    # Repo root, four levels up from playbooks/ansible/migrations/inventory.
+    migrate_groups_project_root: "{{ (playbook_dir ~ '/../../../..') | realpath }}"
+    migrate_groups_inventory_dir: "{{ migrate_groups_project_root }}/inventory"
+    # Default: every *.ini directly in the inventory directory.
+    migrate_groups_inventory_files: []
+
+    # ---------------------------------------------------------------- rules ---
+    migrate_groups_rules:
+      # Sections and children entries.
+      rename:
+        vpn_caddy: vpn_node
+        caddy: web
+        private_caddy: web_private
+      # Groups whose hosts move into another group's own section.
+      fold:
+        server_caddy: web
+      # Groups nothing targets or reads.
+      drop:
+        - servers_vpn
+        - servers_with_domains
+        - non_vpn_node_global
+        - non_vpn_node_russia
+        - vpn_remna_server_caddy
+        - local_caddy
+        - local
+        - local_devices
+        - newvps
+        - thirdparty
+        - backup_backrest_server
+        - external
+      # Children each group must list.
+      children:
+        web:
+          - vpn_node
+          - web_private
+      # Group names (and paths) rewritten in comment lines of the INI files.
+      comment_rename:
+        vpn_caddy: vpn_node
+        private_caddy: web_private
+        server_caddy: web
+        group_vars/caddy: group_vars/web
+      # Directories (and <group>.yml files) named after a group.
+      dir_rename:
+        vpn_caddy: vpn_node
+        caddy: web
+        private_caddy: web_private
+        server_caddy: web
+      # Keys of host_relations, which are relation groups.
+      relation_rename:
+        vpn_caddy: vpn_node
+
+    # ------------------------------------------------------------ the engine ---
+    # `!unsafe` so that Ansible never tries to template the Python source.
+    migrate_groups_engine: !unsafe |
+      #!/usr/bin/env python3
+      """Rule-driven rename of inventory groups across an inventory directory.
+
+      Reads a JSON job file: {"inventory_dir": str, "ini_files": [...],
+      "rules": {...}, "dry_run": bool, "stamp": str} and prints a JSON report.
+      """
+
+      import difflib
+      import filecmp
+      import json
+      import os
+      import re
+      import shutil
+      import sys
+
+      import yaml
+      from yaml.nodes import MappingNode, ScalarNode
+
+      SECTION_RE = re.compile(r"^\s*\[([^\]]+)\]\s*(?:[#;].*)?$")
+
+
+      def backup(path, stamp):
+          target = "%s.%s~" % (path, stamp)
+          shutil.copy2(path, target)
+          return target
+
+
+      def unified(path, before, after):
+          return "".join(difflib.unified_diff(
+              before.splitlines(True), after.splitlines(True),
+              fromfile=path, tofile=path + " (migrated)"))
+
+
+      # ------------------------------------------------------------------ INI ---
+
+      def is_comment(line):
+          return line.lstrip().startswith(("#", ";"))
+
+
+      def split_sections(lines):
+          """[(name or None, lead comment lines, header line or None, body lines)]."""
+          blocks = [[None, [], None, []]]
+          for line in lines:
+              match = SECTION_RE.match(line)
+              if not match:
+                  blocks[-1][3].append(line)
+                  continue
+              body = blocks[-1][3]
+              lead = []
+              # Comment lines right above the header (no blank between) describe it.
+              while body and is_comment(body[-1]) and body[-1].strip():
+                  lead.insert(0, body.pop())
+              blocks.append([match.group(1).strip(), lead, line, []])
+          return blocks
+
+
+      def join_sections(blocks):
+          out = []
+          for _name, lead, header, body in blocks:
+              out.extend(lead)
+              if header is not None:
+                  out.append(header)
+              out.extend(body)
+          text = "\n".join(out)
+          return re.sub(r"\n{3,}", "\n\n", text)
+
+
+      def kind_of(name):
+          if name is None:
+              return None, None
+          if ":" in name:
+              group, kind = name.split(":", 1)
+              return group, kind
+          return name, "hosts"
+
+
+      def entries(body):
+          return [l.split()[0] for l in body if l.strip() and not is_comment(l)]
+
+
+      def all_hosts(blocks):
+          hosts = set()
+          for name, _lead, _header, body in blocks:
+              group, kind = kind_of(name)
+              if kind == "hosts":
+                  hosts.update(entries(body))
+          return hosts
+
+
+      def migrate_ini(path, rules, report):
+          with open(path, "r", encoding="utf-8") as handle:
+              original = handle.read()
+          lines = original.split("\n")
+          blocks = split_sections(lines)
+          hosts_before = all_hosts(blocks)
+
+          rename = rules["rename"]
+          fold = rules["fold"]
+          drop = set(rules["drop"])
+          children_of = rules["children"]
+
+          def new_group(group):
+              return rename.get(group, group)
+
+          # Hosts of each group after renaming, for the orphan and fold checks.
+          members = {}
+          for name, _lead, _header, body in blocks:
+              group, kind = kind_of(name)
+              if kind == "hosts":
+                  members.setdefault(new_group(group), set()).update(entries(body))
+
+          # A dropped group whose host is in no kept group would remove the host.
+          kept_drop = set()
+          for group in sorted(drop):
+              own = members.get(group, set())
+              elsewhere = set()
+              for other, hosts in members.items():
+                  if other != group and other not in drop and other not in fold:
+                      elsewhere |= hosts
+              orphans = sorted(own - elsewhere)
+              if orphans:
+                  kept_drop.add(group)
+                  report["warnings"].append(
+                      "%s: [%s] kept, it is the only group of %s"
+                      % (path, group, ", ".join(orphans)))
+
+          # Hosts a folded group moves into its target, unless a child of the
+          # target already holds them.
+          fold_hosts = {}
+          for group, target in fold.items():
+              covered = set(members.get(target, set()))
+              for child in children_of.get(target, []):
+                  covered |= members.get(child, set())
+              fold_hosts[target] = sorted(members.get(group, set()) - covered)
+
+          dropping = (drop - kept_drop) | set(fold)
+          fold_lines = {}
+          for name, _lead, _header, body in blocks:
+              group, kind = kind_of(name)
+              if kind == "hosts" and group in fold:
+                  target = fold[group]
+                  for line in body:
+                      if line.strip() and not is_comment(line) and line.split()[0] in fold_hosts[target]:
+                          fold_lines.setdefault(target, {}).setdefault(line.split()[0], line.strip())
+
+          out = []
+          for block in blocks:
+              name, lead, header, body = block
+              group, kind = kind_of(name)
+              if group is not None and group in dropping:
+                  if kind == "vars" and entries(body):
+                      report["warnings"].append(
+                          "%s: [%s] kept, it still sets variables" % (path, name))
+                  else:
+                      report["changes"].append("%s: removed [%s]" % (path, name))
+                      # Keep the blank lines that separated it from the next block.
+                      out.append([None, [], None, [l for l in body if not l.strip()][:1]])
+                      continue
+              if group is not None and new_group(group) != group:
+                  header = header.replace("[%s" % group, "[%s" % new_group(group), 1)
+                  report["changes"].append("%s: [%s] -> [%s]" % (path, name, header.strip()[1:-1]))
+                  group = new_group(group)
+              if kind == "children":
+                  new_body = []
+                  for line in body:
+                      if line.strip() and not is_comment(line):
+                          child = line.split()[0]
+                          if child in dropping:
+                              report["changes"].append("%s: [%s] lost child %s" % (path, group + ":children", child))
+                              continue
+                          if child in rename:
+                              line = line.replace(child, rename[child], 1)
+                      new_body.append(line)
+                  body = new_body
+              lead = [rename_in_comment(l, rules) for l in lead]
+              body = [rename_in_comment(l, rules) if is_comment(l) else l for l in body]
+              out.append([group if kind == "hosts" else (group and "%s:%s" % (group, kind)), lead, header, body])
+          blocks = out
+
+          # Fold hosts into the target's own section, created before its children.
+          for target, hostlines in fold_lines.items():
+              section = next((b for b in blocks if b[0] == target), None)
+              if section is None:
+                  index = next((i for i, b in enumerate(blocks) if b[0] == target + ":children"), len(blocks))
+                  section = [target, [], "[%s]" % target, [""]]
+                  blocks.insert(index, section)
+              present = set(entries(section[3]))
+              new = [hostlines[h] for h in sorted(hostlines) if h not in present]
+              if new:
+                  insert_at = len(section[3])
+                  while insert_at > 0 and not section[3][insert_at - 1].strip():
+                      insert_at -= 1
+                  section[3][insert_at:insert_at] = new
+                  report["changes"].append("%s: [%s] got %s" % (path, target, ", ".join(sorted(hostlines))))
+
+          # Every child group a target must have.
+          for target, children in children_of.items():
+              section = next((b for b in blocks if b[0] == target + ":children"), None)
+              if section is None:
+                  section = [target + ":children", [""], "[%s:children]" % target, [""]]
+                  blocks.append(section)
+              present = set(entries(section[3]))
+              missing = [c for c in children if c not in present]
+              if missing:
+                  insert_at = len(section[3])
+                  while insert_at > 0 and not section[3][insert_at - 1].strip():
+                      insert_at -= 1
+                  section[3][insert_at:insert_at] = missing
+                  report["changes"].append("%s: [%s:children] got %s" % (path, target, ", ".join(missing)))
+
+          migrated = join_sections(blocks)
+          if not migrated.endswith("\n") and original.endswith("\n"):
+              migrated += "\n"
+          hosts_after = all_hosts(split_sections(migrated.split("\n")))
+          if hosts_after != hosts_before:
+              report["failed"].append(
+                  "%s: the migration would lose hosts %s, nothing written"
+                  % (path, ", ".join(sorted(hosts_before - hosts_after))))
+              return None
+          return original, migrated
+
+
+      def rename_in_comment(line, rules):
+          for old, new in rules["comment_rename"].items():
+              line = re.sub(r"(?<![\w.\-])%s(?![\w\-])" % re.escape(old), new, line)
+          return line
+
+
+      # -------------------------------------------------------- directories ---
+
+      def merge_dir(old, new, report, dry_run):
+          """Move old into new; files both have must be identical."""
+          if not os.path.exists(new):
+              report["changes"].append("renamed %s -> %s" % (old, new))
+              if not dry_run:
+                  os.rename(old, new)
+              return
+          if os.path.isfile(old) or os.path.isfile(new):
+              report["failed"].append("%s and %s both exist, merge them by hand" % (old, new))
+              return
+          conflicts = []
+          for entry in sorted(os.listdir(old)):
+              source, target = os.path.join(old, entry), os.path.join(new, entry)
+              if not os.path.exists(target):
+                  report["changes"].append("moved %s -> %s" % (source, target))
+                  if not dry_run:
+                      shutil.move(source, target)
+              elif os.path.isfile(source) and os.path.isfile(target) and filecmp.cmp(source, target, shallow=False):
+                  report["changes"].append("removed %s, identical to %s" % (source, target))
+                  if not dry_run:
+                      os.remove(source)
+              else:
+                  conflicts.append(entry)
+          if conflicts:
+              report["failed"].append(
+                  "%s: %s also exist in %s, merge them by hand" % (old, ", ".join(conflicts), new))
+          elif not dry_run:
+              os.rmdir(old)
+
+
+      def rename_children(parent, renames, report, dry_run):
+          """Rename the entries of parent named after a renamed group."""
+          if not os.path.isdir(parent):
+              return
+          for old, new in renames.items():
+              for suffix in ("", ".yml", ".yaml"):
+                  source = os.path.join(parent, old + suffix)
+                  if os.path.exists(source):
+                      merge_dir(source, os.path.join(parent, new + suffix), report, dry_run)
+
+
+      # ------------------------------------------------------ host_relations ---
+
+      def migrate_relations(path, renames, report):
+          with open(path, "r", encoding="utf-8") as handle:
+              original = handle.read()
+          if not any(old in original for old in renames):
+              return None
+          try:
+              root = yaml.compose(original)
+          except yaml.YAMLError as exc:
+              report["warnings"].append("%s: not parsed (%s), host_relations not checked" % (path, exc))
+              return None
+          if not isinstance(root, MappingNode):
+              return None
+          relations = next((v for k, v in root.value
+                            if isinstance(k, ScalarNode) and k.value == "host_relations"), None)
+          if not isinstance(relations, MappingNode):
+              return None
+          keys = [k.value for k, _v in relations.value if isinstance(k, ScalarNode)]
+          lines = original.split("\n")
+          changed = False
+          for key, _value in relations.value:
+              if not isinstance(key, ScalarNode) or key.value not in renames:
+                  continue
+              new = renames[key.value]
+              if new in keys:
+                  report["failed"].append(
+                      "%s: host_relations has both %s and %s, merge them by hand" % (path, key.value, new))
+                  continue
+              line, column = key.start_mark.line, key.start_mark.column
+              text = lines[line]
+              if text[column:column + len(key.value)] != key.value:
+                  report["failed"].append("%s:%d: unexpected key layout, not renamed" % (path, line + 1))
+                  continue
+              lines[line] = text[:column] + new + text[column + len(key.value):]
+              report["changes"].append("%s: host_relations.%s -> host_relations.%s" % (path, key.value, new))
+              changed = True
+          if not changed:
+              return None
+          migrated = "\n".join(lines)
+          yaml.compose(migrated)
+          return original, migrated
+
+
+      def yaml_files(top):
+          for root, dirs, files in os.walk(top):
+              dirs.sort()
+              for name in sorted(files):
+                  if name.endswith((".yml", ".yaml")):
+                      yield os.path.join(root, name)
+
+
+      # --------------------------------------------------------------- main ---
+
+      def main():
+          with open(sys.argv[1], "r", encoding="utf-8") as handle:
+              job = json.load(handle)
+          rules, dry_run, stamp = job["rules"], job["dry_run"], job["stamp"]
+          inventory = job["inventory_dir"]
+          report = {"changes": [], "warnings": [], "failed": [], "diffs": [], "backups": []}
+
+          def write(path, before, after):
+              report["diffs"].append(unified(path, before, after))
+              if not dry_run:
+                  report["backups"].append(backup(path, stamp))
+                  with open(path, "w", encoding="utf-8") as handle:
+                      handle.write(after)
+
+          for path in job["ini_files"]:
+              result = migrate_ini(path, rules, report)
+              if result and result[0] != result[1]:
+                  write(path, *result)
+
+          group_vars = os.path.join(inventory, "group_vars")
+          rename_children(group_vars, rules["dir_rename"], report, dry_run)
+          rename_children(os.path.join(group_vars, "all", "z_common_hosts_secrets"),
+                          rules["dir_rename"], report, dry_run)
+          for group in rules["drop"] + list(rules["fold"]):
+              for suffix in ("", ".yml", ".yaml"):
+                  leftover = os.path.join(group_vars, group + suffix)
+                  if os.path.exists(leftover):
+                      report["warnings"].append(
+                          "%s belongs to a removed group: move what it sets or delete it" % leftover)
+
+          host_vars = os.path.join(inventory, "host_vars")
+          if os.path.isdir(host_vars):
+              for host in sorted(os.listdir(host_vars)):
+                  rename_children(os.path.join(host_vars, host), rules["dir_rename"], report, dry_run)
+              # In check mode the directories are not renamed yet: read the old paths.
+              for path in yaml_files(host_vars):
+                  result = migrate_relations(path, rules["relation_rename"], report)
+                  if result:
+                      write(path, *result)
+
+          json.dump(report, sys.stdout)
+
+
+      main()
+
+  tasks:
+    - name: Fail early when PyYAML is not available to the local interpreter
+      ansible.builtin.command:
+        cmd: "{{ ansible_playbook_python }} -c 'import yaml'"
+      changed_when: false
+      check_mode: false
+
+    - name: Check the inventory directory
+      ansible.builtin.stat:
+        path: "{{ migrate_groups_inventory_dir }}"
+      register: __migrate_groups_dir_stat
+
+    - name: Fail on an inventory directory that does not exist
+      ansible.builtin.assert:
+        that:
+          - __migrate_groups_dir_stat.stat.isdir | default(false)
+        fail_msg: "{{ migrate_groups_inventory_dir }} is not a directory."
+        quiet: true
+
+    - name: Find the INI inventory files
+      ansible.builtin.find:
+        paths: "{{ migrate_groups_inventory_dir }}"
+        patterns: "*.ini"
+      register: __migrate_groups_found
+      when: migrate_groups_inventory_files | length == 0
+
+    - name: Create a working directory for the migration engine
+      ansible.builtin.tempfile:
+        state: directory
+        suffix: migrate-groups
+      register: __migrate_groups_tmp
+      changed_when: false
+      check_mode: false
+
+    - name: Write the migration job and the engine
+      ansible.builtin.copy:
+        dest: "{{ __migrate_groups_tmp.path }}/{{ item.name }}"
+        content: "{{ item.content }}"
+        mode: "0600"
+      loop:
+        - name: job.json
+          content: >-
+            {{
+              {
+                'inventory_dir': migrate_groups_inventory_dir | realpath,
+                'ini_files': (migrate_groups_inventory_files
+                              or (__migrate_groups_found.files | map(attribute='path') | sort)),
+                'rules': migrate_groups_rules,
+                'dry_run': ansible_check_mode,
+                'stamp': lookup('ansible.builtin.pipe', 'date +%Y-%m-%d@%H:%M:%S'),
+              } | to_json
+            }}
+        - name: migrate_groups.py
+          content: "{{ migrate_groups_engine }}"
+      loop_control:
+        label: "{{ item.name }}"
+      changed_when: false
+      check_mode: false
+
+    - name: Migrate the inventory
+      ansible.builtin.command:
+        cmd: >-
+          {{ ansible_playbook_python }} -I
+          {{ __migrate_groups_tmp.path }}/migrate_groups.py
+          {{ __migrate_groups_tmp.path }}/job.json
+      register: __migrate_groups_run
+      changed_when: (__migrate_groups_run.stdout | from_json).changes | length > 0
+      check_mode: false
+
+    - name: Remove the working directory
+      ansible.builtin.file:
+        path: "{{ __migrate_groups_tmp.path }}"
+        state: absent
+      changed_when: false
+      check_mode: false
+
+    - name: Report what the migration did{{ ' (check mode, nothing written)' if ansible_check_mode else '' }}
+      ansible.builtin.debug:
+        msg: "{{ __report.changes }}"
+      vars:
+        __report: "{{ __migrate_groups_run.stdout | from_json }}"
+
+    - name: Show the diff of every rewritten file
+      ansible.builtin.debug:
+        msg: "{{ item.split('\n') }}"
+      loop: "{{ (__migrate_groups_run.stdout | from_json).diffs }}"
+      loop_control:
+        label: "{{ item.split('\n')[0] }}"
+      when: ansible_check_mode or migrate_groups_show_diff | default(false) | bool
+
+    - name: Warn about what was left for a person to decide
+      ansible.builtin.debug:
+        msg: "WARNING: {{ item }}"
+      loop: "{{ (__migrate_groups_run.stdout | from_json).warnings }}"
+
+    - name: Fail on what could not be migrated
+      ansible.builtin.fail:
+        msg: "{{ (__migrate_groups_run.stdout | from_json).failed }}"
+      when: (__migrate_groups_run.stdout | from_json).failed | length > 0

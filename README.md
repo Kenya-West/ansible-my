@@ -63,7 +63,7 @@ See [the data model, examples and usage](https://github.com/Kenya-West/ansible-m
 
 - **VPS** = server = (control) node;
 - **Central server**: a server where `analytics_server` group is deployed;
-- **(Control) Node server**: a server where no `*_server` group is deployed, and where `vpn_caddy`, `analytics_node`, and `backup_restic_node` groups are deployed;
+- **(Control) Node server**: a server where no `*_server` group is deployed, and where `vpn_node`, `analytics_node`, and `backup_restic_node` groups are deployed;
 - **VPN** ≈ proxy. Sorry for this, but most of the time clients for proxies are called VPN clients and do work using TUN, mostly. So we refer to VPNs as a proxies in this project.
 
 ## 💭 Built with key concepts in mind
@@ -83,7 +83,7 @@ See [the data model, examples and usage](https://github.com/Kenya-West/ansible-m
    - Has full set of necessary CLI and TUI apps for any data manipulation;
    - Is a ready-to-go platform to run Docker images;
    - Has fully-featured webserver (for our stack, it is [Caddy](https://github.com/homeall/caddy-reverse-proxy-cloudflare) based on [Lucas Lorentz' project](https://github.com/lucaslorentz/caddy-docker-proxy)) to run your apps;
-   - Can act as proxy ([Remnawave](https://github.com/remnawave/panel), [FRP](https://github.com/fatedier/frp) ([dockerized](https://github.com/snowdreamtech/frp))) and a VPN ([Wireguard](https://github.com/wg-easy/wg-easy));
+   - Can act as proxy ([Remnawave](https://github.com/remnawave/panel), [FRP](https://github.com/fatedier/frp): frps on nodes, frpc on `proxy_client` hosts by their `host_relations`) and a VPN ([Wireguard](https://github.com/wg-easy/wg-easy));
    - Could be able to backup itself (via [Autorestic](https://github.com/cupcakearmy/autorestic) to cloud storages or Restic server);
    - Gives you a full-picture telemetry (setup `analytics_server` first, then deploy `analytics_node`) by metrics and maybe some logs (did not test logs much);
 
@@ -254,6 +254,17 @@ Look for wiki to start with.
 
 You need to run the playbooks split in 3 steps to prepare a server with all components. [Look for wiki](https://github.com/Kenya-West/ansible-my/wiki/Run-VPS-prepare) to start with.
 
+### Private node setup
+
+Use [`playbooks/ansible/node/add_host_private.yaml`](playbooks/ansible/node/add_host_private.yaml)
+for a LAN device or a VPS that will serve as a private HTTP origin. The
+controller must already have SSH access, directly, through a forwarded port,
+or via a jump host. Use `playbooks/profile/bootstrap_minimal.yaml` and then
+`playbooks/profile/node_private.yaml`, both limited to the new host. See the
+[private node setup notes](roles/setup/node/README.md#private-hosts) for SSH,
+firewall, and monitoring requirements. The wizard does not set up public DNS,
+TLS, or a relay.
+
 ### Analytics node setup
 
 TBD
@@ -281,16 +292,19 @@ Playbooks:
 
 `inventory/group_vars`:
 - `all/`: Variables applied to all hosts
-- `all_example/`: Example global variables template
 - `analytics_node/`: Variables for the analytics_node group
 - `analytics_server/`: Variables for the analytics_server group
 - `backup_restic_node/`: Variables for the backup_restic_node group
 - `backup_restic_server/`: Variables for the backup_restic_server group
+- `domain_management/`: Variables for the domain_management group
 - `general_vps_prepare/`: Variables for the general_vps_prepare group
+- `git_sync/`: Variables for the git_sync group
+- `matrix_server/`: Variables for the matrix_server group
 - `proxy_client/`: Variables for the proxy_client group
-- `servers_with_domains/`: Variables for the servers_with_domains group
-- `vpn_caddy/`: Variables for the vpn_caddy group
-- `vpn_remna_server_caddy/`: Variables for the vpn_remna_server_caddy group
+- `vpn_node/`: Variables for the vpn_node group (Remnawave nodes and their companions)
+- `vpn_server_remnawave/`: Variables for the vpn_server_remnawave group (the Remnawave panel)
+- `web/`: Variables for the web group (every host running Caddy)
+- `web_private/`: Variables for the web_private group (plain-HTTP private origins)
 
 The `inventory/group_vars/all/z_common_hosts_secrets/` contains shared variables with for all roles that are considered secrets but should be shared to every host. The secrets of a server are not there: they live in that server's `host_vars/`, and the nodes read them through `host_relations`.
 
@@ -309,7 +323,6 @@ Contains static files and templates that are used by the playbooks. This include
    - `backup_restic_server`: directory name `backup-restic-server`;
    - `general_vps_prepare`: directory name `general-machine-prepare`;
    - `vpn_caddy`: directory name `vpn-caddy` and `web-features-caddy`;
-   - `vpn_remna_server_caddy`: directory name `vpn_remna_server_caddy`;
    - `proxy_client`: directory name `proxy-client`.
 
 You can create your own directories here and use them in your playbooks/roles in this path: `assets/hosts-list/<your-hostname>/`, e.g. `assets/hosts-list/hostname-1/`. All playbooks will pick files up automatically and template them like a `common` ones.
@@ -484,7 +497,7 @@ Especially:
 - [devsec](https://github.com/dev-sec) for his [Ansible Security Hardening](https://github.com/dev-sec/ansible-collection-hardening);
 - [Oefenweb](https://github.com/Oefenweb) for [ansible-fail2ban](https://github.com/Oefenweb/ansible-fail2ban);
 - Author of [template_tree](https://github.com/geluk/template_tree) script that is heavily used in this project to template and copy files;
-- [fatedier](https://github.com/fatedier) for his work on [FRP](https://github.com/fatedier/frp), which is used for proxying and tunneling in this project, and [snowdreamtech](https://github.com/snowdreamtech) for [dockerized FRP](https://github.com/snowdreamtech/frp);
+- [fatedier](https://github.com/fatedier) for his work on [FRP](https://github.com/fatedier/frp), which is used for proxying and tunneling in this project;
 - Maintainers of [wg-easy](https://github.com/wg-easy/wg-easy), one of the simplest and most user-friendly WireGuard VPN solutions available, which is used in this project for VPN management;
 - Authors of [Caddy](https://github.com/caddyserver/caddy), a powerful, enterprise-ready, open-source web server with automatic HTTPS written in Go. [Lucas Lorentz' project](https://github.com/lucaslorentz/caddy-docker-proxy) and [him](https://github.com/lucaslorentz) for his work on Caddy reverse proxy with Docker support. [HomeAll](https://github.com/homeall/caddy-reverse-proxy-cloudflare) for their work on Caddy reverse proxy with Cloudflare support and making it the most powerful Caddy setup across GitHub!
 - [Remnawave](https://github.com/Remnawave) maintainer for [the best VPN/proxy management panel](https://github.com/Remnawave/panel) available designed for scalability. Their [community](https://remna.st/docs/awesome-remnawave/) is very active and helpful, so you can always ask for help if you have any issues with the panel. Also [Jolymmiels](https://github.com/Jolymmiels) for his [Telegram shop bot](https://github.com/Jolymmiels/remnawave-telegram-shop), [maposia](https://github.com/maposia) for his [Telegram miniapp](https://github.com/maposia/remnawave-telegram-sub-mini-app) to view susbcription in the messenger, [legiz](https://github.com/legiz-ru) for [custom pages templates](https://github.com/legiz-ru/my-remnawave), [SmallPoppa](https://github.com/SmallPoppa) for design of [HTML fallback static pages](https://github.com/SmallPoppa/sni-templates);

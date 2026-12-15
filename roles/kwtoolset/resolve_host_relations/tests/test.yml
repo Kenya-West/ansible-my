@@ -25,6 +25,17 @@
 
       vpn_server_remnawave:
 
+      vpn_node:
+        components:
+          frps:
+            hosts:
+              - host: somehosting-zz-2
+                protocol: tcp
+              - host: somehosting-zz-4
+                priority: 1
+              - host: somehosting-zz-2
+                priority: 200
+
     cases:
       - name: component level
         group: analytics_server
@@ -46,6 +57,14 @@
         component: ""
         host: somehosting-zz-1
         hosts: [somehosting-zz-1, somehosting-zz-2]
+      - name: extra keys of an entry are kept, duplicates dropped
+        group: vpn_node
+        component: frps
+        host: somehosting-zz-4
+        hosts: [somehosting-zz-4, somehosting-zz-2]
+        entries:
+          - {host: somehosting-zz-4, priority: 1}
+          - {host: somehosting-zz-2, priority: 100, protocol: tcp}
       - name: no host_relations
         group: analytics_server
         component: pushgateway

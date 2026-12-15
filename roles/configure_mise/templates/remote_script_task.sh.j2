@@ -1,0 +1,78 @@
+#!/usr/bin/env bash
+#MISE description={{ ((item.description | default('Run ' ~ item.url)) ~ ' ' ~ configure_mise_description_suffix) | trim | to_json }}
+#MISE dir="{{ '{{cwd}}' }}"
+#MISE raw=true
+#MISE quiet=true
+# {{ ansible_managed }} (role configure_mise)
+
+set -euo pipefail
+
+task_name={{ (configure_mise_remote_scripts_namespace ~ ':' ~ item.name) | quote }}
+url={{ item.url | quote }}
+filename={{ (item.filename | default(item.url | urlsplit('path') | basename)) | quote }}
+ttl_seconds={{ ((item.ttl_days | default(configure_mise_remote_scripts_ttl_days)) | float * 86400) | int }}
+refresh_only={{ configure_mise_refresh_only | bool | lower }}
+default_args=({{ configure_mise_args | map('quote') | join(' ') }})
+{% raw %}
+cache_dir="${XDG_CACHE_HOME:-$HOME/.cache}/mise-remote-scripts/${task_name//:/-}"
+script="$cache_dir/$filename"
+url_file="$cache_dir/source-url"
+
+log() { printf '%s: %s\n' "$task_name" "$*" >&2; }
+
+# Download to a temp file and swap it in only when it is a non-empty script
+# bash can parse, so a failed or truncated download never replaces a good copy
+download() {
+    local tmp
+    tmp=$(mktemp "$cache_dir/.download.XXXXXX") || return 1
+    if curl -fsSL --connect-timeout 10 --max-time 60 --retry 2 \
+            --output "$tmp" -- "$url" \
+        && [[ -s "$tmp" ]] \
+        && bash -O extglob -n -- "$tmp"; then
+        chmod 0700 -- "$tmp"
+        mv -f -- "$tmp" "$script"
+        printf '%s\n' "$url" > "$url_file"
+        return 0
+    fi
+    rm -f -- "$tmp"
+    return 1
+}
+
+( umask 077; mkdir -p -- "$cache_dir" )
+
+# Serialise refreshes between concurrent runs; closed before the script runs
+exec 9>"$cache_dir/.lock"
+flock 9
+
+force="${MISE_REMOTE_REFRESH:-0}"
+[[ "$refresh_only" == true ]] && force=1
+
+age=$ttl_seconds
+same_source=false
+if [[ -s "$script" && "$(cat -- "$url_file" 2>/dev/null)" == "$url" ]]; then
+    same_source=true
+    age=$(( $(date +%s) - $(stat -c %Y -- "$script") ))
+fi
+
+if [[ "$force" == 1 ]]; then
+    download || { log "download failed: $url"; exit 1; }
+    log "downloaded a fresh copy"
+elif (( age >= ttl_seconds )); then
+    if ! download; then
+        # An expired copy of a script you already ran beats no script; the
+        # next run retries the download because the mtime stays old
+        # A copy from a different URL is never a fallback
+        [[ "$same_source" == true ]] || { log "download failed: $url"; exit 1; }
+        log "refresh failed, running the cached copy from $(( age / 86400 )) days ago"
+    fi
+fi
+
+exec 9>&-
+
+if [[ "$refresh_only" == true ]]; then
+    log "cached at $script"
+    exit 0
+fi
+
+exec bash -- "$script" "${default_args[@]}" "$@"
+{% endraw %}

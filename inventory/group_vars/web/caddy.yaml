@@ -1,0 +1,16 @@
+# Group web holds every host running the Caddy of
+# playbooks/reverse_proxy/caddy.yaml: hosts listed in [web] itself (servers),
+# vpn_node (public, HTTPS on its domains) and web_private (private HTTP
+# origins).
+
+docker_caddy_external_ip: "{{ host_ip_address }}"
+
+caddy_external_ports_allowlist__base:
+  - 80:80
+
+path_to_internal_services_base: internal-network
+path_to_internal_services_autodiscovery: autodiscovery
+path_to_internal_services_predefined: predefined
+path_to_internal_services_autodiscovery_full: "{{ path_to_internal_services_base }}/{{ path_to_internal_services_autodiscovery }}"
+path_to_internal_services_autodiscovery_searchparams_prefix_base: "{{ path_to_internal_services_autodiscovery }}-options"
+path_to_internal_services_predefined_full: "{{ path_to_internal_services_base }}/{{ path_to_internal_services_predefined }}"

@@ -1,0 +1,17 @@
+# Managed by Ansible: roles/install_vpn_caddy_frp (tasks/cover.yml).
+# frpc with `protocol: wss` ({{ frps_clients | selectattr('protocol', 'equalto', 'wss') | map(attribute='client') | join(', ') }})
+# opens a WebSocket on this path; Caddy hands it to frps.
+location = /~!frp {
+    set $cover_caddy https://{{ frps_cover_caddy_host }}:443;
+    proxy_pass $cover_caddy;
+    proxy_ssl_server_name on;
+    proxy_ssl_name $host;
+    proxy_set_header Host $host;
+    proxy_http_version 1.1;
+    proxy_set_header Upgrade $http_upgrade;
+    proxy_set_header Connection $cover_connection;
+    proxy_buffering off;
+    proxy_request_buffering off;
+    proxy_read_timeout 1h;
+    proxy_send_timeout 1h;
+}

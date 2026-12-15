@@ -1,0 +1,51 @@
+---
+# Run before eget: it must work with {{ standard_user }}'s installed.toml and
+# record only paths that the user can manage.
+
+# Created here, so that eget running as root does not create them (or ~/.cache)
+# as root's
+- name: Ensure eget directories of {{ standard_user }} exist
+  become: true
+  become_user: root
+  ansible.builtin.file:
+    path: "{{ eget_home }}/{{ item }}"
+    state: directory
+    owner: "{{ standard_user }}"
+    group: "{{ standard_user }}"
+  loop:
+    - .config/eget
+    - .cache/eget
+
+- name: Check for eget installed.toml of {{ standard_user }}
+  become: true
+  become_user: root
+  ansible.builtin.stat:
+    path: "{{ eget_installed_location }}"
+  register: eget_installed_toml
+
+# `eget update` installs to the path it recorded. Earlier runs left paths in
+# root's home and in throwaway download directories.
+- name: Point stale paths in installed.toml to {{ eget_location_bin }}
+  become: true
+  become_user: root
+  ansible.builtin.replace:
+    path: "{{ eget_installed_location }}"
+    regexp: >-
+      "(/root/\.local/bin|/home/[^"/]+/\.cache/ansible-eget/[^"/]+/binaries|/tmp/ansible[^"/]*/binaries)(?=["/])
+    replace: >-
+      "{{ eget_location_bin }}
+  when: eget_installed_toml.stat.exists
+
+# rc 1: an x86_64 CPU without AVX
+- name: Check whether the CPU can run the latest eget build
+  ansible.builtin.shell:
+    cmd: test "$(uname -m)" != x86_64 || grep -qw avx /proc/cpuinfo
+  register: eget_cpu_check
+  changed_when: false
+  failed_when: eget_cpu_check.rc not in [0, 1]
+
+- name: Choose the eget release (empty means latest)
+  ansible.builtin.set_fact:
+    eget_inherelab_release: >-
+      {{ eget_inherelab_version
+         or (eget_inherelab_version_without_avx if eget_cpu_check.rc == 1 else '') }}

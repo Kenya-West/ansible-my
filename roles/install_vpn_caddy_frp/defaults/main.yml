@@ -16,16 +16,41 @@ dest_path_full: "{{ dest_path_root }}/{{ project_dir }}"
 
 compose_project_name: "{{ project_dir }}"
 
-frp_caddy_path: frp
-frp_server_port: 7000
+frps_image: fatedier/frps
+frps_image_tag: v0.72.0
+
+# frp_server_port (bindPort) and frp_auth_token are inventory variables
+# (group_vars/vpn_node/frp.yaml, the vpn_common secrets): frpc reads them
+# through hostvars of its server.
 frp_vhost_http_port: 8080
-frp_vhost_https_port: 8443
 frp_auth_method: token
+# The dashboard, published on the host's 127.0.0.1 only:
+#   ssh -L 7500:127.0.0.1:7500 <server>, then http://127.0.0.1:7500
+# and, where the host's domains_keys.frps is set, by Caddy on that domain
+# (https://<domains_keys.frps>, the dashboard's own login).
 frp_dashboard_port: 7500
 frp_dashboard_user: "{{ common_username }}"
+# Prometheus metrics (frps metricsServer), behind Caddy's basic_auth at
+# frps_web_telemetry_path.
+frps_metrics_port: 7501
+frps_metrics_users: "{{ frps_exporter_server_users | default([], true) }}"
+
+# Remote ports clients may take (frps allowPorts). By convention range 1 is
+# for ports Caddy routes to (caddy_path), range 2 for ports published on the
+# host (expose: loopback or public); frps accepts both for either.
 frp_range_ports_1_start: 22001
 frp_range_ports_1_end: 22089
 frp_range_ports_2_start: 22501
 frp_range_ports_2_end: 22589
-frp_client_dashboard_port: 7400
-frp_client_dashboard_user: "{{ common_username }}"
+
+# The clients: hosts of this group whose host_relations resolve, for this
+# relation group and component, to this server.
+frps_client_group: proxy_client
+frps_relation_group: vpn_node
+frps_relation_component: frps
+
+# The cover of REALITY (install_vpn_caddy_caddy): where a server has wss
+# clients, its nginx must hand /~!frp of the main domain to Caddy.
+frps_cover_container_name: cover
+frps_cover_caddy_host: caddy
+frps_cover_conf_dir: "/home/{{ standard_user }}/{{ vpn_caddy.project.paths.caddy }}/cover"

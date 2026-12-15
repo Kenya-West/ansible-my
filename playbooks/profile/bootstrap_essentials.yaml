@@ -3,6 +3,12 @@
 - import_playbook: ../base/packages.yaml
   vars:
     packages_list: "{{ packages_list_essentials }}"
+- import_playbook: ../base/packages_extrepo.yaml
+  vars:
+    packages_extrepo_list: "{{ packages_extrepo_list_essentials }}"
+- import_playbook: ../base/packages_ppa.yaml
+  vars:
+    packages_ppa_list: "{{ packages_ppa_list_essentials }}"
 - import_playbook: ../maintenance/copy_binaries_to_hosts.yaml
   vars:
     packages_binary_list: "{{ packages_binary_list_essentials }}"
@@ -11,11 +17,14 @@
 - import_playbook: ../base/python_mirrors.yaml
 - import_playbook: ../base/packages_python_concurrent.yaml
 - import_playbook: ../base/docker_prune_timer.yaml
+- import_playbook: ../base/topgrade_timer.yaml
+- import_playbook: ../base/unattended_upgrades.yaml
 - import_playbook: ../base/ohmyposh.yaml
 - import_playbook: ../base/bash_default.yaml
 - import_playbook: ../base/bash.yaml
 - import_playbook: ../base/powershell_modules.yaml
 - import_playbook: ../base/powershell_profile.yaml
+- import_playbook: ../base/mise.yaml
 - import_playbook: ../base/editor.yaml
 - import_playbook: ../base/doas.yaml
 - import_playbook: ../base/micro.yaml

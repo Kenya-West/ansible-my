@@ -1,0 +1,17 @@
+---
+# Work out which catalog entries still need a value.
+#
+# Input:  _crpc_kinds  the kinds to look at
+# Output: _crpc_pending (see crpc_pending in filter_plugins/crpc.py)
+
+- name: List the credentials still missing ({{ _crpc_kinds | join(', ') }})
+  ansible.builtin.set_fact:
+    _crpc_pending: >-
+      {{ crpc_catalog
+         | rejectattr('var', 'in', crpc_skip_vars)
+         | list
+         | crpc_pending(hostvars[inventory_hostname], _crpc_kinds, crpc_renew_kinds) }}
+
+- name: Show the credentials to fill
+  ansible.builtin.debug:
+    msg: "{{ _crpc_pending | map(attribute='label') | list or 'nothing missing' }}"

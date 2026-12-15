@@ -26,10 +26,20 @@ install_vpn_caddy_caddy_prune_sni_templates: false
 # analytics_node node_exporter and docker_exporter), resolved by
 # tasks/analytics_servers.yml from host_relations. The prometheus users of the
 # metrics endpoints are theirs; the Caddy metrics hash has a salt derived from
-# the hostname so that it does not change between runs.
+# the hostname so that it does not change between runs. A host whose
+# host_relations name no analytics_server for caddy gets no prometheus user
+# ('' here), so only the client user can read its Caddy metrics.
 vpn_caddy_caddy_metrics_prometheus_user_password: >-
   {{ hostvars[install_vpn_caddy_caddy_analytics_servers.caddy].prometheus_server_scrape_credentials.caddy.password
-     | password_hash('bcrypt', salt=((inventory_hostname ~ '-caddy-metrics') | hash('sha256'))[:21] ~ 'e') }}
+     | password_hash('bcrypt', salt=((inventory_hostname ~ '-caddy-metrics') | hash('sha256'))[:21] ~ 'e')
+     if 'caddy' in (install_vpn_caddy_caddy_analytics_servers | default({})) else '' }}
+
+# Components of tasks/analytics_servers.yml that may have no analytics_server:
+# they are left out of install_vpn_caddy_caddy_analytics_servers instead of
+# failing the play. node_exporter and docker_exporter (analytics_node) stay
+# required.
+install_vpn_caddy_caddy_analytics_optional_components:
+  - caddy
 install_vpn_caddy_caddy_node_exporter_users: >-
   {{ (node_exporter_basic_auth_users_for_caddy | default([])
       | rejectattr('name', 'equalto',
@@ -48,8 +58,7 @@ install_vpn_caddy_caddy_docker_exporter_users: >-
          'hash_scheme': 'bcrypt'}] }}
 
 # Whether to let Docker networks reach Caddy's published ports through the
-# host's public address (tasks/ufw_hairpin.yml); group_vars/local_caddy turns
-# it off.
+# host's public address (tasks/ufw_hairpin.yml); web_private turns it off.
 install_vpn_caddy_caddy_ufw_hairpin: true
 
 # Comment on the UFW rules that let Docker networks reach Caddy's published
@@ -57,20 +66,27 @@ install_vpn_caddy_caddy_ufw_hairpin: true
 install_vpn_caddy_caddy_hairpin_ufw_comment: caddy-hairpin
 
 # --- the cover of REALITY (tasks/cover.yml, cover/nginx.conf.j2, README) ---
-# An nginx container that answers what REALITY forwards (port 443 behind the
-# Remnawave node) and port 80, so that a prober meets nginx/OpenSSL instead of
-# Caddy's Go TLS. Caddy keeps the certificates, the labels and the routing.
-# Normally set in group_vars/caddy/cover.yaml.
+# The cover of REALITY (roles/install_vpn_caddy_caddy, tasks/cover.yml and
+# the role's README): an nginx container next to Caddy that answers what the
+# Remnawave node forwards (port 443) and port 80, so a prober meets
+# nginx/OpenSSL rather than Caddy's Go TLS. Caddy keeps issuing the
+# certificates and serving every site; nginx reads the certificates from
+# cert_location_root_path, where install_webfeatures_certcopy copies them.
+#
+# It only exists where REALITY sits in front of Caddy: a host with
+# caddy_occupy_HTTPS or caddy_http_only never gets one.
 caddy_cover_enabled: true
-# The cover only exists where REALITY sits in front of Caddy: not on a host
-# whose Caddy owns 443 itself, nor on a plain HTTP one.
+# Not overridable: the cover only exists where REALITY sits in front of Caddy,
+# not on a host whose Caddy owns 443 itself, nor on a plain HTTP one.
 caddy_cover_active: >-
   {{ caddy_cover_enabled | bool
      and not (caddy_http_only | default(false) | bool)
      and not (caddy_occupy_HTTPS | default(false) | bool) }}
-# The name REALITY's target resolves on the caddy network: an alias of the
-# cover container, or of Caddy itself where the cover is not active, so
-# `<alias>:443` is a valid target on every host.
+# The name REALITY's target resolves on the caddy network. The cover container
+# answers to it; where there is no cover, Caddy does, so `cover:443` is a valid
+# vpn_server_remnawave_config_profiles_reality_target on every host whose
+# caddy.yaml has run since the cover was introduced. It is an alias of the cover
+# container, or of Caddy itself where the cover is not active.
 caddy_cover_alias: cover
 caddy_cover_container_name: cover
 caddy_cover_image: nginx:stable-alpine-slim
@@ -91,13 +107,14 @@ caddy_cover_names: >-
       + (domains_keys.main_extra | default([], true))
       + (domains_keys.remna_node | default([], true) | map(attribute='domain') | list))
      | select | unique | list }}
-# Names handed to Caddy as raw TLS whatever certificates exist, e.g. a gRPC
-# service nginx would break. The names of the host that have no certificate in
-# caddy_cover_cert_root yet are passed through as well.
+# Names handed to Caddy as raw TLS (Caddy's own handshake), for a service
+# nginx would break in between, e.g. gRPC. The names of the host that have no
+# certificate in caddy_cover_cert_root yet are passed through as well.
 caddy_cover_passthrough_names: []
-# What a handshake naming no site of this host gets: `cert` answers with the
-# first cover name's certificate and the fake site, as a stock nginx does;
-# `reject` refuses the handshake (ssl_reject_handshake), as Caddy did.
+# A handshake naming no site of the host: `cert` answers with the first cover
+# name's certificate and the fake site, as a stock nginx does; `reject`
+# refuses it, as Caddy did, and shows no name of the host to an IP scan.
+# (ssl_reject_handshake)
 caddy_cover_unknown_sni: cert
 caddy_cover_static_root: /var/www/public/sni-templates/current
 caddy_cover_conf_dir: "{{ dest_path_full }}/cover"

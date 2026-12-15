@@ -115,6 +115,12 @@
         state: directory
         mode: "0775"
 
+    - name: Create the directory of the extra locations of the cover
+      ansible.builtin.file:
+        path: "{{ caddy_cover_conf_dir }}/locations.d"
+        state: directory
+        mode: "0775"
+
     # nginx checks the file, in a throwaway container without a network,
     # before it replaces the one in use.
     - name: Render and check the nginx configuration of the cover

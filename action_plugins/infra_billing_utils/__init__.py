@@ -10,16 +10,21 @@ from decimal import Decimal, InvalidOperation
 from urllib.parse import urlsplit
 
 
-KINDS = set('timeweb hetzner hostkey netcup hostbill billmgr selectel 4vps netlen beget porkbun spaceship vultr linode aeza vdsina cloudflare stormwall yandex doubleservers openrouter manual'.split())
+KINDS = set('timeweb hetzner hostkey netcup hostbill billmgr selectel 4vps netlen beget porkbun spaceship vultr linode '
+            'aeza vdsina cloudflare stormwall netangels yandex doubleservers openrouter hostup hostvds datapacket '
+            'tubehosting gcore nodehost ishosting aws manual'.split())
 CREDENTIALS = {
     'token': 'token', 'username': 'username', 'password': 'password',
     'totp_secret': 'totpSecret', 'api_password': 'apiPassword',
     'secret_key': 'secretKey', 'account_id': 'accountId',
     'project_name': 'projectName', 'panel_id': 'panelId',
+    'email': 'email', 'web_password': 'webPassword',
 }
 SECRET_FLAGS = {'token': 'hasToken', 'password': 'hasPassword',
                 'totpSecret': 'hasTotpSecret', 'apiPassword': 'hasApiPassword',
-                'secretKey': 'hasSecretKey'}
+                'secretKey': 'hasSecretKey', 'webPassword': 'hasWebPassword'}
+# infra-billing refuses any other HostVDS brand URL.
+HOSTVDS_URLS = ('https://hostvds.com', 'https://cloudcore.ru')
 
 
 def require(ok, message):
@@ -129,7 +134,14 @@ def billing_projection(billing):
     return out
 
 
-def account_payload(account, identity):
+def unsupported_credentials(unknown, context):
+    """Name the account and any camelCase API spelling; never echo other input."""
+    hints = sorted('use ' + key + ' instead of ' + field for key, field in CREDENTIALS.items() if field in unknown)
+    return (context + ': unsupported credential key' + ('; ' + ', '.join(hints) if hints else '')
+            + '; supported keys: ' + ', '.join(sorted(CREDENTIALS)))
+
+
+def account_payload(account, identity, context='Provider account'):
     connection = account.get('connection', {})
     out = {}
     if 'label' in identity:
@@ -142,7 +154,8 @@ def account_payload(account, identity):
     if connection.get('api_url'):
         out['baseUrl'] = connection['api_url']
     creds = connection.get('credentials', {})
-    require(not set(creds) - set(CREDENTIALS), 'unsupported credential key; extend the adapter explicitly')
+    unknown = set(creds) - set(CREDENTIALS)
+    require(not unknown, unsupported_credentials(unknown, context))
     for key, value in creds.items():
         require(isinstance(value, str) and value, 'credentials must be nonempty strings')
         out[CREDENTIALS[key]] = value
@@ -156,11 +169,32 @@ def require_create_credentials(kind, body, context='new API account'):
         'beget': ('username', 'password'), 'doubleservers': ('username', 'password'),
         'selectel': ('accountId', 'username', 'password'),
         'porkbun': ('token', 'secretKey'), 'spaceship': ('token', 'secretKey'),
-        '4vps': ('panelId', 'token'),
+        '4vps': ('panelId', 'token'), 'aws': ('token', 'secretKey'),
+        'hostvds': ('username', 'password'), 'tubehosting': ('username', 'password'),
     }.get(kind, ('token',))
     missing = [field for field in required if not body.get(field)]
     require(not missing, context + ' needs creation credentials/settings: ' + ', '.join(missing)
             + '; supply them in the private provider catalog (existing secrets are never revealed)')
+
+
+def connector_payload(kind, payload, context):
+    """Connector-specific rules for credentials infra-billing would drop or rewrite."""
+    if kind != 'hostvds':
+        require(not {'email', 'webPassword'} & set(payload),
+                context + ': credentials email and web_password are supported only by driver hostvds')
+        return payload
+    # The website sign-in is optional, but infra-billing accepts only the whole
+    # pair and silently drops a TOTP seed without it.
+    require(('email' in payload) == ('webPassword' in payload),
+            context + ': HostVDS credentials email and web_password must be declared together')
+    require('totpSecret' not in payload or 'email' in payload,
+            context + ': HostVDS totp_secret needs credentials email and web_password')
+    if 'baseUrl' in payload:
+        # Stored without the trailing slash; sending it would differ on every run.
+        payload = dict(payload, baseUrl=payload['baseUrl'].rstrip('/'))
+        require(payload['baseUrl'] in HOSTVDS_URLS,
+                context + ': HostVDS connection.api_url must be ' + ' or '.join(HOSTVDS_URLS))
+    return payload
 
 
 def api_identity(provider, aid):
@@ -254,7 +288,8 @@ def project_model(catalog, hosts, include_unused=False):
         labels = set()
         for aid, ab in group['accounts'].items():
             ref = (key, aid)
-            payload = account_payload(p['accounts'][aid], ab)
+            context = 'Provider/account ' + '/'.join(ref)
+            payload = account_payload(p['accounts'][aid], ab, context)
             label = payload.get('label', aid)
             canonical = label.casefold() if label else None
             require(canonical not in labels, 'duplicate account label')
@@ -262,6 +297,8 @@ def project_model(catalog, hosts, include_unused=False):
             payload['label'] = label
             if kind == 'manual':
                 payload = {k: v for k, v in payload.items() if k in ('label', 'isPostpaid')}
+            else:
+                payload = connector_payload(kind, payload, context)
             entry = {'key': ref, 'uuid': ab.get('uuid'), 'body': payload}
             entries.append(entry)
             account_refs[ref] = entry

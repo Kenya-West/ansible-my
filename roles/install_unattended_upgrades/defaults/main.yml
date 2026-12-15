@@ -1,0 +1,46 @@
+---
+role_state: present
+
+unattended_upgrades_unit_prefix: unattended-upgrades
+unattended_upgrades_systemd_unit_path: /etc/systemd/system
+unattended_upgrades_binary_path: /usr/bin/unattended-upgrade
+
+# UTC+9. Needs systemd >= 235 (timezone suffix in OnCalendar).
+unattended_upgrades_timezone: Asia/Tokyo
+unattended_upgrades_time: "04:00:00"
+unattended_upgrades_daily_days: "Mon..Fri,Sun"
+unattended_upgrades_reboot_day: "Sat"
+unattended_upgrades_randomized_delay: "10m"
+unattended_upgrades_timeout: "2h"
+
+# Origins to upgrade from, in addition to distro defaults (`${distro_id}:${distro_codename}-security` etc.)
+unattended_upgrades_allowed_origins:
+  - "${distro_id}:${distro_codename}"
+  - "${distro_id}:${distro_codename}-security"
+  - "${distro_id}ESMApps:${distro_codename}-apps-security"
+  - "${distro_id}ESM:${distro_codename}-infra-security"
+  - "${distro_id}:${distro_codename}-updates"
+
+# Packages never upgraded by unattended-upgrades at all
+unattended_upgrades_blacklist: []
+
+# Regexes of packages that typically need a reboot: skipped by the daily run,
+# installed by the Saturday run.
+unattended_upgrades_reboot_packages:
+  - "^linux-image-.*"
+  - "^linux-modules-.*"
+  - "^linux-generic.*"
+  - "^linux-virtual.*"
+  - "^linux-base$"
+  - "^libc6$"
+  - "^libc-bin$"
+  - "^systemd$"
+  - "^udev$"
+  - "^dbus$"
+  - "^dbus-daemon$"
+  - "^intel-microcode$"
+  - "^amd64-microcode$"
+
+unattended_upgrades_remove_unused_deps: true
+unattended_upgrades_reboot_with_users: true
+unattended_upgrades_enabled: true

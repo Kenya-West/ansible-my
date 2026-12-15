@@ -1,6 +1,6 @@
 ---
 - name: Install ufw-docker and ufw-docker-automated
-  hosts: vpn_caddy
+  hosts: web:!web_private
   # Rewrites /etc/ufw rules, writes to /usr/local/bin and /etc/systemd/system, manages a root service
   become: true
 

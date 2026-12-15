@@ -1,0 +1,33 @@
+---
+# defaults file for roles/install_topgrade_timer
+role_state: present
+
+topgrade_unit_name: topgrade
+topgrade_systemd_unit_path: /etc/systemd/system
+# topgrade itself comes from deb-get (`topgrade` in packages_deb_list)
+topgrade_binary_path: /usr/bin/topgrade
+# Must be an entry of packages_deb_list; installed through the install_packages_deb role if missing
+topgrade_deb_package: topgrade
+topgrade_calendar: daily
+topgrade_randomized_delay: "2h"
+topgrade_timeout: "2h"
+
+# Units that hold the dpkg lock (unattended-upgrades runs via apt-daily*).
+# topgrade is ordered against them so the two never run at the same time.
+topgrade_apt_units:
+  - apt-daily.service
+  - apt-daily-upgrade.service
+  - unattended-upgrades.service
+  - unattended-upgrades-daily.service
+  - unattended-upgrades-reboot.service
+
+# Extra topgrade steps to skip (`--disable <step>`). `containers` pulls fresh
+# images for every local Docker image, which is not wanted on hosts whose
+# compose projects are deployed by Ansible. See `topgrade --help` for step names.
+topgrade_disable_steps:
+  - containers
+# Extra raw arguments appended to the topgrade command line.
+topgrade_extra_args: []
+
+# Install and enable the timer; false installs the units but keeps the timer stopped.
+topgrade_enabled: true

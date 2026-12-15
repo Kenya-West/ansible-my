@@ -4,7 +4,7 @@
   failed_when: false
 
 - name: Count installed.toml entries
-  ansible.builtin.command: "yq '.installed | length' {{ eget_config_location | dirname }}/installed.toml"
+  ansible.builtin.command: "yq '.installed | length' {{ eget_installed_location }}"
   register: eget_installed_entry_count
   failed_when: false
 
@@ -23,7 +23,7 @@
 - name: Execute files/check_packages.sh and collect results
   become: true
   become_user: "{{ standard_user }}"
-  ansible.builtin.script: "files/check_packages.sh {{ eget_config_location }} {{ eget_config_location | dirname }}/installed.toml"
+  ansible.builtin.script: "files/check_packages.sh {{ eget_config_location }} {{ eget_installed_location }}"
   register: eget_config_entries_consistent_check
   failed_when: eget_config_entries_consistent_check.rc != 0
   when: eget_config_entries_matched
@@ -43,18 +43,39 @@
          'are present' in eget_config_entries_consistent_check.stdout)
       }}
 
+# stdin at /dev/null: an asset prompt fails instead of waiting forever (see
+# install.yml). Update reuses the asset recorded at install, so it rarely asks.
 - name: Execute eget update
   become: true
   become_user: root
-  environment: 
+  environment:
+    HOME: "{{ eget_home }}"
     EGET_CONFIG: "{{ eget_config_location }}"
     EGET_GITHUB_TOKEN: "{{ eget_github_token_check.stdout }}"
     NO_COLOR: "1"
   ansible.builtin.shell:
-    cmd: eget update --all
+    cmd: "timeout -k 10 {{ eget_install_timeout | int }} eget update --all </dev/null"
   register: eget_update_result
   when: eget_should_update
-  failed_when: eget_update_result.rc != 0
+  failed_when: false
+
+# eget prints "update_failed <package>: <error>" for each failed package
+- name: Fail if eget update failed
+  ansible.builtin.fail:
+    msg: >-
+      {% if (eget_update_result.stdout ~ eget_update_result.stderr) is search(eget_prompt_marker) %}
+      eget asked which asset to install and got no answer. Add `assets:` filters in
+      packages_binary_list for the packages that failed:
+      {% elif eget_update_result.rc == 124 %}
+      eget update timed out after {{ eget_install_timeout }} s.
+      {% else %}
+      eget update failed with rc {{ eget_update_result.rc }}.
+      {% endif %}
+      {{ (eget_update_result.stdout_lines + eget_update_result.stderr_lines)
+         | select('search', 'update_failed|ERROR') | join(' / ') }}
+  when:
+    - eget_update_result is not skipped
+    - eget_update_result.rc != 0
 
 - name: Display last 3 lines of eget update result
   ansible.builtin.debug:

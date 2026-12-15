@@ -2,7 +2,7 @@ install_vpn_caddy_remna
 =======================
 
 Deploys the Remnawave node (`remnawave/node`, container `remna`) of a
-`vpn_caddy` host as a Compose project:
+`vpn_node` host as a Compose project:
 - It joins the `caddy` network, where its REALITY target lives: Caddy, or the
   nginx cover in front of it (`roles/install_vpn_caddy_caddy`, "Cover").
 - It joins the internal `warp` network, where MicroWARP answers as
@@ -28,7 +28,7 @@ main routing table. No address is written anywhere: an interface name, an
 address family and, rarely, a gateway.
 
 ```yaml
-# host_vars/<node>/vpn_caddy/remna.yaml
+# host_vars/<node>/vpn_node/remna.yaml
 remna_node_hops:
   egress:
     interface: ens4    # the interface of the second address

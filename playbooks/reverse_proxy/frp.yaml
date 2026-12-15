@@ -1,12 +1,10 @@
 ---
-- name: Install FRP (Dockerized)
-  hosts: vpn_caddy
+# frps on every vpn_node host. Its clients (proxy_client hosts whose
+# host_relations resolve vpn_node/frps to it) are found by the role.
+- name: Install FRP server (Dockerized)
+  hosts: vpn_node
   become: false
   become_user: "{{ standard_user }}"
 
   roles:
-    - name: kwtoolset/resolve_host_relations
-      vars:
-        resolve_host_relations_group: vpn_caddy
-        resolve_host_relations_component: frps
     - install_vpn_caddy_frp

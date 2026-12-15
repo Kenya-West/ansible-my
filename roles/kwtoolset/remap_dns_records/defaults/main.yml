@@ -10,7 +10,8 @@
 # the time-to-live (TTL),
 # and the DNS provider (Cloudflare).
 # The list of DNS records is generated based on the domains specified in the domains_keys variable,
-# including the main domain and any additional domains under the remna_node prop.
+# including every domain of domains_keys: main, main_extra, remna_node[].domain and
+# every other key holding a domain (prometheus, grafana, frps, ...), deduplicated.
 
 _dns_records_raw:
   common_settings:
@@ -18,24 +19,29 @@ _dns_records_raw:
     ttl: 300
     dns_provider: cloudflare
   list: >-
-    {{
-      [
-        {
-          'name': domains_keys.main,
-          'ttl': 1
-        }
-      ]
-      + (domains_keys.main_extra | default([])
-         | map('community.general.dict_kv', 'name') | list)
-      + (
-        domains_keys.remna_node
-        | rejectattr('domain', 'in', [domains_keys.main] + (domains_keys.main_extra | default([])))
-        | map(attribute='domain')
-        | map('community.general.dict_kv', 'name')
-        | list
-        | unique
-        )
-    }}
+    {%- set _names = [] -%}
+    {%- if domains_keys.main | default('', true) -%}
+    {%-   set _ = _names.append(domains_keys.main) -%}
+    {%- endif -%}
+    {%- for _key, _value in domains_keys.items() if _key != 'main' -%}
+    {%-   if _key == 'remna_node' -%}
+    {%-     set _candidates = _value | default([], true) | map(attribute='domain') | list -%}
+    {%-   elif _value is string -%}
+    {%-     set _candidates = [_value] -%}
+    {%-   elif _value is sequence and _value is not mapping -%}
+    {%-     set _candidates = _value | select('string') | list -%}
+    {%-   else -%}
+    {%-     set _candidates = [] -%}
+    {%-   endif -%}
+    {%-   for _name in _candidates if _name and _name not in _names -%}
+    {%-     set _ = _names.append(_name) -%}
+    {%-   endfor -%}
+    {%- endfor -%}
+    {%- set _records = [] -%}
+    {%- for _name in _names -%}
+    {%-   set _ = _records.append({'name': _name, 'ttl': 1} if _name == domains_keys.main | default('') else {'name': _name}) -%}
+    {%- endfor -%}
+    {{ _records }}
 
 # Each entry in _dns_records_raw.list, with _dns_records_raw.common_settings applied as defaults
 # (entry-specific fields, e.g. ttl, take precedence over common_settings).
@@ -50,7 +56,7 @@ remap_dns_records_root_domains: >-
   {{
     remap_dns_records_domains
     | map(attribute='name')
-    | map('regex_replace', '^[^.]+\\.', '')
+    | map('regex_replace', '^[^.]+[.]', '')
     | list
     | unique
   }}

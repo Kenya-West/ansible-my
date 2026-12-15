@@ -59,14 +59,16 @@ logged.
 inventory_add_host
 ------------------
 
-Adds `<name> ansible_host=<address>` to sections of INI inventory files; the
-first file is backed up once. Used by `setup/node` and `setup/server`.
+Adds `<name> ansible_host=<address>` (and optionally `ansible_port=<port>`)
+to sections of INI inventory files, backing up each file once. Used by
+`setup/node` and `setup/server`.
 
 | Variable | Default | Description |
 | --- | --- | --- |
 | `setup_inventory_add_host_files` | | The INI files. |
 | `setup_inventory_add_host_name` | | The inventory hostname. |
 | `setup_inventory_add_host_address` | | Its `ansible_host`. |
+| `setup_inventory_add_host_port` | omitted | Its optional controller-facing `ansible_port`. |
 | `setup_inventory_add_host_groups` | | The sections it is added to. |
 
 templates/host/0_all

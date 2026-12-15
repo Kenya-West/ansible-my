@@ -4,4 +4,5 @@ packages_deb_list_required: []
 packages_deb_list_essentials:
   - powershell
   - zenith
+  - topgrade
 packages_deb_list: "{{ packages_deb_list_required + packages_deb_list_essentials }}"

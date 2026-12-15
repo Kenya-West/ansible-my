@@ -1,0 +1,25 @@
+---
+# The database volume keeps the password it was initialised with: when the
+# password variable was a placeholder until now and the database already
+# runs, give the postgres user the new one so the panel can still connect.
+
+- name: Look for the panel database container
+  community.docker.docker_container_info:
+    name: "{{ crpc_db_container }}"
+  register: _crpc_db_info
+
+- name: Set the new password of the postgres user
+  community.docker.docker_container_exec:
+    container: "{{ crpc_db_container }}"
+    argv:
+      - psql
+      - -U
+      - postgres
+      - -v
+      - ON_ERROR_STOP=1
+      - -c
+      - "ALTER USER postgres WITH PASSWORD '{{ vpn_server_remnawave_postgres_password | replace(\"'\", \"''\") }}'"
+  when:
+    - _crpc_db_info.exists
+    - _crpc_db_info.container.State.Running | default(false)
+  no_log: true

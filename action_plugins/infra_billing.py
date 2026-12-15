@@ -331,7 +331,19 @@ def reconcile(p, check_mode=False):
                         raise AnsibleActionFail(message, result={'changed': True, 'public_error': message})
                     sync_failures[aid] = reason
                 continue
-            result = request(method, path, body)
+            try:
+                result = request(method, path, body)
+            except AnsibleActionFail as exc:
+                # The bare path of a create does not say which record failed.
+                if not ref:
+                    raise
+                if ref.startswith('@provider:'):
+                    entry = projected['providers'][int(ref.split(':')[1])]
+                    target = '/'.join(entry['accounts'][0]['key']) + ' (' + entry['kind'] + ')'
+                else:
+                    target = ref.removeprefix('@account:')
+                message = exc.result['public_error'] + ' for Provider/account ' + target
+                raise AnsibleActionFail(message, result=dict(exc.result, public_error=message)) from None
             if ref:
                 resolved[ref] = result['uuid']
                 if ref.startswith('@provider:'):

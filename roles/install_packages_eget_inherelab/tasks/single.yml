@@ -1,0 +1,77 @@
+---
+# Installs one package, or upgrades it to the latest release, for roles that
+# need a particular binary:
+#   include_role: name=install_packages_eget_inherelab tasks_from=single.yml
+#   vars: eget_single_package: <one entry of the packages_binary_list schema>
+# It runs on a temporary config: main.yml would replace {{ standard_user }}'s
+# eget.toml with just this package. Static imports, so that tags applied to the
+# include reach every task.
+
+- name: Check which eget is installed
+  ansible.builtin.import_role:
+    name: install_eget_inherelab
+    tasks_from: check_eget.yml
+
+- name: Assert inherelab's fork of eget is installed
+  ansible.builtin.assert:
+    that:
+      - eget_installed_inherelab
+    fail_msg: "inherelab's eget is not installed. Run playbooks/base/eget.yaml first."
+
+- name: Prepare eget state of {{ standard_user }}
+  ansible.builtin.import_role:
+    name: install_eget_inherelab
+    tasks_from: prepare_user_state.yml
+
+- name: Create temporary eget config
+  become: true
+  become_user: root
+  ansible.builtin.tempfile:
+    suffix: .eget.toml
+  register: eget_single_config
+
+- name: Install the package
+  block:
+    - name: Template temporary eget config
+      become: true
+      become_user: root
+      ansible.builtin.template:
+        src: templates/config/eget.toml.j2
+        dest: "{{ eget_single_config.path }}"
+        mode: "0600"
+      vars:
+        packages_binary_list:
+          - "{{ eget_single_package }}"
+
+    # stdin at /dev/null: an asset prompt fails instead of waiting forever
+    - name: Execute eget install for one package
+      become: true
+      become_user: root
+      environment:
+        HOME: "{{ eget_home }}"
+        EGET_CONFIG: "{{ eget_single_config.path }}"
+        EGET_GITHUB_TOKEN: "{{ github_api_token_eget | default('') }}"
+        NO_COLOR: "1"
+      ansible.builtin.shell:
+        cmd: >-
+          timeout -k 10 {{ eget_install_timeout | int }}
+          eget install {{ eget_single_name | quote }} </dev/null
+      vars:
+        # The same name that the template gives the package
+        eget_single_name: >-
+          {{ eget_single_package.bin_name
+             | default(eget_single_package.file
+                       | default((eget_single_package.repo.split('/') | last).split('.')[0])) }}
+
+  always:
+    - name: Remove temporary eget config
+      become: true
+      become_user: root
+      ansible.builtin.file:
+        path: "{{ eget_single_config.path }}"
+        state: absent
+
+    - name: Give the binaries and eget state to {{ standard_user }}
+      ansible.builtin.import_role:
+        name: install_eget_inherelab
+        tasks_from: restore_ownership.yml

@@ -1,0 +1,41 @@
+{% set server = frpc_server.host %}
+{% set protocol = frpc_server.protocol | default('wss', true) %}
+# Managed by Ansible: roles/install_proxy_client_frpc. Changes made here are overwritten.
+# Server: {{ server }} (host_relations {{ frpc_relation_group }}/{{ frpc_relation_component }}), protocol {{ protocol }}
+
+serverAddr = {{ hostvars[server].domains_keys.main | to_json }}
+{% if protocol == 'wss' %}
+# A WebSocket on /~!frp of the server's main domain, through its Caddy.
+serverPort = 443
+transport.protocol = "wss"
+{% else %}
+serverPort = {{ hostvars[server].frp_server_port | int }}
+transport.protocol = "tcp"
+{% endif %}
+loginFailExit = false
+# Proxy names are prefixed with it on the server: no collisions between clients.
+user = {{ inventory_hostname | to_json }}
+
+auth.method = "token"
+auth.token = {{ hostvars[server].frp_auth_token | string | to_json }}
+
+webServer.addr = "127.0.0.1"
+webServer.port = {{ proxy_client_frpc_client_dashboard_port | int + frpc_server_index | int }}
+webServer.user = {{ proxy_client_frpc_client_dashboard_user | string | to_json }}
+webServer.password = {{ proxy_client_frpc_client_dashboard_password | string | to_json }}
+{% for proxy in proxy_client_frpc_proxies %}
+
+[[proxies]]
+name = {{ proxy.name | string | to_json }}
+type = {{ proxy.type | default('tcp', true) | to_json }}
+localIP = {{ proxy.local_ip | default('127.0.0.1', true) | string | to_json }}
+localPort = {{ proxy.local_port | int }}
+{%   if proxy.type | default('tcp', true) == 'tcp' %}
+remotePort = {{ proxy.remote_port | int }}
+{%   else %}
+customDomains = {{ proxy.custom_domains | map('string') | list | to_json }}
+{%     if proxy.host_header_rewrite is defined %}
+hostHeaderRewrite = {{ proxy.host_header_rewrite | string | to_json }}
+{%     endif %}
+{%   endif %}
+{% endfor %}

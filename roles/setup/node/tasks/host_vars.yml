@@ -2,10 +2,13 @@
 - name: Settle the facts the host templates use
   ansible.builtin.set_fact:
     initial_configure_host_hostname: >-
-      {{ initial_configure_host_local_hostname if setup_node_local | bool
+      {{ initial_configure_host_private_hostname if setup_node_private | bool
          else initial_configure_host_provider ~ '-' ~ initial_configure_host_country_code ~ '-' ~ initial_configure_host_index }}
+    setup_node_connection_address: >-
+      {{ (initial_configure_host_ssh_address | setup_node_normalize_ssh_address)
+         if setup_node_private | bool else initial_configure_host_ip_address }}
     initial_configure_host_base_domain_name: >-
-      {{ initial_configure_host_local_domain if setup_node_local | bool
+      {{ initial_configure_host_private_domain if setup_node_private | bool
          else initial_configure_host_base_domain_name_custom
               | default(initial_configure_host_base_domain_name_choice | default('', true), true) }}
     initial_configure_host_default_relation_host: >-
@@ -23,7 +26,7 @@
     setup_node_groups: >-
       {{ (setup_node_groups_required + setup_node_groups_chosen) | unique
          | reject('in', __setup_node_groups_left_out) | list }}
-    setup_node_remna_node_enabled: "{{ 'vpn_caddy' in setup_node_groups_chosen }}"
+    setup_node_remna_node_enabled: "{{ 'vpn_node' in setup_node_groups_chosen }}"
   vars:
     __setup_node_groups_left_out: >-
       {{ [] if initial_configure_host_dns_managed | default(true) | bool else ['domain_management'] }}
@@ -36,14 +39,15 @@
       - >-
         not setup_node_remna_node_enabled
         or initial_configure_host_default_relation_host in setup_node_scan_panel_base_domains
-      - not setup_node_local | bool or not setup_node_remna_node_enabled
-      - not setup_node_local | bool or initial_configure_host_default_relation_host | length > 0
+      - not setup_node_private | bool or 'vpn_node' not in setup_node_groups
+      - not setup_node_private | bool or 'domain_management' not in setup_node_groups
+      - not setup_node_private | bool or initial_configure_host_default_relation_host in groups.get('analytics_server', [])
     fail_msg: >-
-      A host outside vpn_caddy needs a base domain. A vpn_caddy host needs the
+      A host outside vpn_node needs a base domain. A vpn_node host needs the
       panel it relates to, holding vpn_server_remnawave_node_base_domains: its
-      domains are built on those base domains. A local host cannot join
-      vpn_caddy (the panel would publish it as a node) and needs a host it
-      relates to: Caddy resolves its analytics server through it.
+      domains are built on those base domains. A private host cannot join
+      vpn_node or domain_management and needs a default relation host in
+      analytics_server for Caddy's scrape credentials.
     quiet: true
 
 - name: Normalize the node's domain selection before writing files
@@ -112,11 +116,11 @@
       - setup_node_host_base_domains | reject('match', __setup_node_domain_pattern) | list | length == 0
     quiet: true
     fail_msg: >-
-      {{ 'The local domain suffix must be dot-separated lowercase labels.' if setup_node_local | bool
+      {{ 'The private domain suffix must be dot-separated lowercase labels.' if setup_node_private | bool
          else 'Host base domains must be bare lowercase DNS names.' }}
   vars:
     __setup_node_domain_pattern: >-
-      {{ setup_node_local_domain_pattern if setup_node_local | bool else domains_base_domain_pattern }}
+      {{ setup_node_private_domain_pattern if setup_node_private | bool else domains_base_domain_pattern }}
   when: not setup_node_remna_node_enabled
 
 - name: Validate optional billing answers before writing host_vars

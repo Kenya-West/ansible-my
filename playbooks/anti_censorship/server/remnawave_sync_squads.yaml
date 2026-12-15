@@ -1,7 +1,8 @@
 ---
 # Puts every member of an internal squad into the external squad
 # vpn_server_remnawave_squads_sync maps it to
-# (inventory/group_vars/vpn_server_remnawave/squads_sync.yaml). The panel has
+# (defaults in the role, overrides in
+# inventory/group_vars/vpn_server_remnawave/squads_sync.yaml). The panel has
 # no such rule itself, so each run compares and corrects: schedule it to keep
 # the squads in step.
 #

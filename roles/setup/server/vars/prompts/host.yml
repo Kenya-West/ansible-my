@@ -127,7 +127,7 @@ prompts:
   - id: groups
     prompt: "Server groups of {{ setup_server_hostname }}"
     help: >-
-      {{ setup_server_groups_required | join(' and ') }} are always joined.
+      {{ setup_server_groups_required | join(', ') }} are always joined.
       Choose at least one (numbers separated by commas); every group gets its
       secrets generated into host_vars/{{ setup_server_hostname }}/<group>/.
     type: multichoice

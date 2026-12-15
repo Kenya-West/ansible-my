@@ -1,0 +1,9 @@
+---
+# defaults file for roles/install_packages_ppa
+
+# Skip `apt update` when no PPA changed and the cache is this fresh (s)
+install_packages_ppa_cache_valid_time: 3600
+# Signing key download URL; the PPA's key fingerprint is appended
+install_packages_ppa_key_url: "https://keyserver.ubuntu.com/pks/lookup?op=get&options=mr&search=0x"
+# PPA names are "<owner>/<archive>", without the "ppa:" prefix
+install_packages_ppa_registry_pattern: '^[a-z0-9][a-z0-9.+-]*/[a-z0-9][a-z0-9.+-]*$'

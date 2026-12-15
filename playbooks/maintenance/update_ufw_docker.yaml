@@ -1,5 +1,5 @@
 - name: Update ufw-docker-automated and restart its systemd service
-  hosts: vpn_caddy
+  hosts: web:!web_private
   # Replaces the ufw-docker-automated binary and restarts its unit, same paths as roles/install_ufw_docker
   become: true
 
@@ -23,6 +23,7 @@
         packages_binary_list:
           - repo: "{{ ufw_docker_automated_repo }}"
         eget_host_bin_dir: "{{ ufw_docker_bin_dir }}"
+        eget_write_host_config: false
       tags:
         - install_binaries
 

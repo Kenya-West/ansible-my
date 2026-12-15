@@ -1,0 +1,60 @@
+---
+# One Remnawave API token per consumer. A token's value is shown only when it
+# is created, so a token of the same name that the inventory lost is deleted
+# and created again.
+
+- name: List the panel API tokens
+  ansible.builtin.uri:
+    url: "{{ crpc_panel_api_url }}/api/tokens"
+    headers: "{{ _crpc_admin_headers }}"
+    return_content: true
+  register: _crpc_tokens
+  check_mode: false
+  no_log: true
+  when: _crpc_jwt | length > 0
+
+- name: Delete the tokens of the same name whose value is lost
+  ansible.builtin.uri:
+    url: "{{ crpc_panel_api_url }}/api/tokens/{{ item.uuid }}"
+    method: DELETE
+    headers: "{{ _crpc_admin_headers }}"
+    status_code: [200, 204]
+  loop: "{{ _crpc_tokens.json.response.tokens | default([]) | selectattr('name', 'in', _crpc_token_names) | list }}"
+  loop_control:
+    label: "{{ item.name }}"
+  vars:
+    _crpc_token_names: "{{ _crpc_pending | selectattr('kind', 'eq', 'panel_token') | map(attribute='name') | list }}"
+  changed_when: true
+  when: _crpc_jwt | length > 0
+
+- name: Create the panel API tokens
+  ansible.builtin.uri:
+    url: "{{ crpc_panel_api_url }}/api/tokens"
+    method: POST
+    headers: "{{ _crpc_admin_headers }}"
+    body_format: json
+    body:
+      name: "{{ item.name }}"
+      expiresInDays: "{{ crpc_token_expires_days | int }}"
+      scopes: ["*"]
+    status_code: [200, 201]
+  loop: "{{ _crpc_pending | selectattr('kind', 'eq', 'panel_token') | list }}"
+  loop_control:
+    label: "{{ item.label }} ({{ item.name }})"
+  register: _crpc_created
+  changed_when: true
+  no_log: true
+  when: _crpc_jwt | length > 0
+
+- name: Write the tokens back
+  ansible.builtin.include_tasks: writeback.yml
+  vars:
+    _crpc_fill: >-
+      {%- set out = [] -%}
+      {%- for result in _crpc_created.results | default([]) if result.json is defined -%}
+      {%-   set _ = out.append({'path': result.item.path, 'value': result.json.response.token, 'force': result.item.renew}) -%}
+      {%- endfor -%}
+      {{ out }}
+  when:
+    - _crpc_jwt | length > 0
+    - not ansible_check_mode

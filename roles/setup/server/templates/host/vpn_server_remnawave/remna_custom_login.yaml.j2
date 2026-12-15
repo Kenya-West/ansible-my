@@ -1,5 +1,7 @@
 vpn_server_remnawave_custom_login_route_route: "{{ initial_configure_generated_password_vpn_server_remnawave_custom_login_route_path }}"
-vpn_server_remnawave_custom_login_route_user: {{ standard_user }}
+# 3-50 characters, or the caddy-security portal does not start.
+vpn_server_remnawave_custom_login_route_user: {{ standard_user if standard_user | length >= 3 else standard_user ~ 'admin' }}
 vpn_server_remnawave_custom_login_route_email: {{ initial_configure_user_input_user_email.main }}
 vpn_server_remnawave_custom_login_route_password: "{{ initial_configure_generated_password_vpn_server_remnawave_custom_login_route }}"
-vpn_server_remnawave_custom_login_route_api_token: <API token obtained from Caddy security panel>
+# caddy-security API key (X-Api-Key) of Ansible and the subscription page.
+vpn_server_remnawave_custom_login_route_api_token: <filled by configure_remnawave_panel_credentials>
