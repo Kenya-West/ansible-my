@@ -8,11 +8,19 @@ empty and NetBox answers 403. This plugin is nb_inventory with one addition:
 before the options are templated it loads the variable files listed in
 `vars_files` (relative to the inventory file), so the token can live in
 inventory/group_vars like every other secret. Extra vars (-e) still win.
+
+It also retries a request whose connection fails (TLS EOF, reset, timeout):
+NetBox Cloud now and then drops one of the parallel lookups, and nb_inventory
+fails the whole inventory on the first such error. HTTP error responses are
+not retried.
 """
 
 from __future__ import annotations
 
+import http.client
 import os
+import time
+import urllib.error
 
 import yaml
 
@@ -39,6 +47,19 @@ _doc["options"]["vars_files"] = {
     "elements": "path",
     "default": ["group_vars/all"],
 }
+_doc["options"]["fetch_retries"] = {
+    "description": [
+        "How many times a request is retried when its connection fails "
+        "(TLS EOF, connection reset, timeout). HTTP error responses are not retried.",
+    ],
+    "type": "int",
+    "default": 4,
+}
+_doc["options"]["fetch_retry_delay"] = {
+    "description": ["Seconds before the first retry; each next retry waits twice as long."],
+    "type": "float",
+    "default": 1.0,
+}
 DOCUMENTATION = yaml.safe_dump(_doc, sort_keys=False)
 EXAMPLES = r"""
 # inventory/production.yml; the token is in inventory/group_vars/all/.../netbox.yaml
@@ -57,6 +78,21 @@ class InventoryModule(_nb.InventoryModule):
 
     def verify_file(self, path):
         return super(_nb.InventoryModule, self).verify_file(path) and path.endswith((".yml", ".yaml"))
+
+    def _fetch_information(self, url):
+        retries = max(0, self.get_option("fetch_retries"))
+        delay = self.get_option("fetch_retry_delay")
+        for attempt in range(retries + 1):
+            try:
+                return super()._fetch_information(url)
+            except urllib.error.HTTPError:
+                raise
+            except (urllib.error.URLError, http.client.HTTPException, ConnectionError, TimeoutError) as e:
+                if attempt >= retries:
+                    raise
+                self.display.warning(
+                    f"NetBox request failed ({e}), retry {attempt + 1}/{retries}: {url}")
+                time.sleep(delay * 2 ** attempt)
 
     def _read_config_data(self, path):
         config = super()._read_config_data(path)
