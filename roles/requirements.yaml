@@ -15,3 +15,5 @@ collections:
   - name: prometheus.prometheus
   - name: devsec.hardening
   - name: kenyawest.remnawave
+  - name: netbox.netbox
+    version: ">=3.23.0"

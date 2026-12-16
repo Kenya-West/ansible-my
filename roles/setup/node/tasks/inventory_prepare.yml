@@ -1,24 +1,21 @@
 ---
-- name: Add {{ initial_configure_host_hostname }} to the inventory file(s)
+# A public host is a VPS: its provider's cluster and site, its IPv4 as the
+# primary address. A private origin is a machine of its own (cluster Local);
+# an SSH address that is not an IPv4 address, and a custom SSH port, stay in
+# local_context_data.ansible, which the inventory reads as host variables.
+- name: Add {{ initial_configure_host_hostname }} to the NetBox inventory
   ansible.builtin.include_role:
     name: setup/common
-    tasks_from: inventory_add_host
+    tasks_from: netbox_add_host
   vars:
-    setup_inventory_add_host_files: "{{ setup_node_inventory_files }}"
-    setup_inventory_add_host_name: "{{ initial_configure_host_hostname }}"
-    setup_inventory_add_host_address: "{{ setup_node_connection_address }}"
-    setup_inventory_add_host_port: "{{ initial_configure_host_ssh_port | default(none) if setup_node_private | bool else none }}"
-    setup_inventory_add_host_groups: "{{ setup_node_groups }}"
-
-# Ensure custom inventories also target the new private origin in Caddy plays.
-# The preceding task already backed up the inventory files.
-- name: Make web_private a child of web in the selected inventory files
-  community.general.ini_file:
-    path: "{{ item }}"
-    section: web:children
-    option: web_private
-    allow_no_value: true
-  loop: "{{ setup_node_inventory_files }}"
-  when:
-    - setup_node_private | bool
-    - "'web_private' in setup_node_groups"
+    __setup_node_address_is_ip: "{{ setup_node_connection_address is match('^[0-9]{1,3}(\\.[0-9]{1,3}){3}$') }}"
+    setup_netbox_add_host_name: "{{ initial_configure_host_hostname }}"
+    setup_netbox_add_host_groups: "{{ setup_node_groups }}"
+    setup_netbox_add_host_type: "{{ 'local' if setup_node_private | bool else 'vps' }}"
+    setup_netbox_add_host_provider: "{{ none if setup_node_private | bool else initial_configure_host_provider }}"
+    setup_netbox_add_host_country_code: "{{ none if setup_node_private | bool else initial_configure_host_country_code }}"
+    setup_netbox_add_host_address: "{{ setup_node_connection_address if __setup_node_address_is_ip | bool else none }}"
+    setup_netbox_add_host_context: >-
+      {{ ({} if __setup_node_address_is_ip | bool else {'ansible_host': setup_node_connection_address})
+         | combine({'ansible_port': initial_configure_host_ssh_port | string}
+                   if setup_node_private | bool and initial_configure_host_ssh_port | default(none) is not none else {}) }}

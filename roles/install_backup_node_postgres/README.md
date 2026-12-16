@@ -221,12 +221,12 @@ Publish declarations without redeploying application containers:
 
 ```bash
 # Preview first, including on a host without the registry or runner:
-ansible-playbook -i inventory/production.ini \
+ansible-playbook -i inventory/production.yml \
   playbooks/anti_censorship/server/remna.yaml --tags declare_backups --limit HOST --check
-ansible-playbook -i inventory/production.ini \
+ansible-playbook -i inventory/production.yml \
   playbooks/anti_censorship/server/remna.yaml --tags declare_backups --limit HOST
 # Repeat for each already-deployed bot/infra-billing/Matrix playbook as applicable.
-ansible-playbook -i inventory/production.ini \
+ansible-playbook -i inventory/production.yml \
   playbooks/backup/node/postgres.yaml --limit HOST
 ```
 

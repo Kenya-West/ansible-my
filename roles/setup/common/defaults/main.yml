@@ -1,0 +1,46 @@
+---
+# defaults file for roles/setup/common
+
+# NetBox, the inventory of the project (see netbox_context / netbox_add_host).
+# The URL defaults to the api_endpoint of the NetBox inventory the play runs
+# with; the token is the one the inventory itself reads, netbox_token
+# (group_vars/all/z_common_hosts_secrets/0_all/1_inventory.yaml).
+setup_netbox_url: ""
+setup_netbox_token: "{{ netbox_token | default('') }}"
+setup_netbox_validate_certs: true
+
+# Environments a new host is tagged with (env:<name>). Empty: the environments
+# of the NetBox inventories the play runs with (-i inventory/production.yml).
+setup_netbox_envs: []
+
+# Colors of the tags netbox_add_host creates, by prefix (before the colon).
+setup_netbox_tag_colors:
+  env: f44336
+  group: 2196f3
+  provider: 9c27b0
+  country: 4caf50
+  region: 00bcd4
+  type: 607d8b
+
+# The NetBox objects a host of each type is put in (roles by slug). A VPS gets its provider's
+# cluster (found by name, case ignored, else created) and the site
+# "<cluster> <CC>"; a local machine the fixed cluster and site below.
+setup_netbox_vps_role: vps
+setup_netbox_vps_cluster_type: vps-provider
+setup_netbox_local_role: workstation
+setup_netbox_local_cluster: Local
+setup_netbox_local_site: Home
+setup_netbox_local_cluster_type: local
+setup_netbox_interface: eth0
+# Names of the roles and cluster types created when missing, by slug.
+setup_netbox_names:
+  vps: VPS
+  workstation: Workstation
+  vps-provider: VPS provider
+  local: Local
+
+# Continent tag values (region:<value>) where the region matchers of
+# group_vars/all/0_defaults/regions.yaml spell them differently.
+setup_netbox_region_tag_names:
+  northamerica: north-america
+  southamerica: south-america

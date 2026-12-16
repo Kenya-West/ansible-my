@@ -2,7 +2,8 @@
 # tasks file for roles/setup/bootstrap
 #
 # Step 1 of the initial configuration, on the controller:
-#   1. the inventory file exists, and localhost is in the sections it should be;
+#   1. the NetBox inventory file exists, and localhost is in NetBox, in the
+#      groups it should be in;
 #   2. the standard user is asked for, written to
 #      group_vars/general_vps_prepare/users.yaml and to the initial secrets.
 

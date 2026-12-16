@@ -7,10 +7,9 @@ setup_node_project_dir: "{{ (role_path ~ '/../../..') | realpath }}"
 setup_node_inventory_dir: "{{ inventory_dir | default(setup_node_project_dir ~ '/inventory', true) }}"
 setup_node_host_vars_dir: "{{ setup_node_inventory_dir }}/host_vars"
 
-# The inventory files that get the new host: every INI file the play was
-# started with (-i ...).
-setup_node_inventory_files: >-
-  {{ ansible_inventory_sources | default([]) | select('search', '\.ini$') | list }}
+# The host is added to NetBox, in the environments of the NetBox inventories
+# the play runs with (-i inventory/production.yml); see setup_netbox_* in
+# roles/setup/common/defaults/main.yml.
 
 # The file of a host that lists its domains; read from every existing host to
 # offer the base domains already in use and to suggest location indexes.

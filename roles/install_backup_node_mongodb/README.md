@@ -217,9 +217,9 @@ under `/etc` are not covered by a home-only backup. MongoDB reconciliation is
 included in the backup scenario and node profiles before Restic.
 
 ```bash
-ansible-playbook -i inventory/production.ini playbooks/backup/node/mongodb.yaml \
+ansible-playbook -i inventory/production.yml playbooks/backup/node/mongodb.yaml \
   --limit HOST --check
-ansible-playbook -i inventory/production.ini playbooks/backup/node/mongodb.yaml \
+ansible-playbook -i inventory/production.yml playbooks/backup/node/mongodb.yaml \
   --limit HOST
 # New service roles publish with --tags declare_backups, as for PostgreSQL.
 ```

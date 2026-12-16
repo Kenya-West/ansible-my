@@ -28,7 +28,7 @@ Example Playbook
 
 See [playbooks/ansible/node/list_host_domains.yaml](../../playbooks/ansible/node/list_host_domains.yaml).
 
-    ansible-playbook -i ./inventory/production.ini ./playbooks/ansible/node/list_host_domains.yaml --limit=play2go-de-7
+    ansible-playbook -i ./inventory/production.yml ./playbooks/ansible/node/list_host_domains.yaml --limit=play2go-de-7
 
 License
 -------

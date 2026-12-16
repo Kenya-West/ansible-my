@@ -14,7 +14,7 @@
 # name), so a value is only leftover when no host of ANY inventory declares it.
 # Hence every inventory file must be loaded in the same run:
 #
-#   ansible-playbook -i inventory/production.ini -i inventory/staging.ini \
+#   ansible-playbook -i inventory/production.yml -i inventory/staging.yml \
 #     playbooks/dns/sync_state.yaml --check
 #
 # Scope (a record is only ever touched when BOTH hold):
@@ -28,7 +28,7 @@
 # Each host's records are tagged with its own environment (`inventory_file`).
 #
 # Safety:
-#   * every `*.ini` of the inventory directory must be loaded (`dns_sync_inventories`);
+#   * every `*.yml` (NetBox inventory) of the inventory directory must be loaded (`dns_sync_inventories`);
 #   * each host's `inventory_file` must be the inventory that lists it in
 #     domain_management (a host listed in several files takes the first `-i`);
 #   * the play must cover the whole domain_management group (no --limit, no
@@ -58,7 +58,7 @@
     quiet: true
   vars:
     _expected: >-
-      {{ (dns_sync_inventories | default(query('ansible.builtin.fileglob', inventory_dir ~ '/*.ini'), true))
+      {{ (dns_sync_inventories | default(query('ansible.builtin.fileglob', inventory_dir ~ '/*.yml'), true))
          | map('realpath') | unique | sort }}
     _missing: "{{ _expected | difference(ansible_inventory_sources | map('realpath')) }}"
   run_once: true

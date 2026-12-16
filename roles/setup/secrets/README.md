@@ -38,7 +38,7 @@ The facts the templates read are the same as before: `standard_user`,
 `initial_configure_user_input_cloudflare_api_token_dns` and the generated
 passwords.
 
-    ansible-playbook -i inventory/production.ini playbooks/ansible/initial_configure_step2.yaml
+    ansible-playbook -i inventory/production.yml playbooks/ansible/initial_configure_step2.yaml
 
 Scope `group`: the secrets of one inventory group
 -------------------------------------------------
@@ -78,7 +78,7 @@ hash keeps the old comment with it, so the two never disagree.
 The e-mail addresses and the API tokens are not asked for again; they are
 read from the inventory that step 2 wrote.
 
-    ansible-playbook -i inventory/production.ini playbooks/ansible/initial_configure_group.yaml
+    ansible-playbook -i inventory/production.yml playbooks/ansible/initial_configure_group.yaml
 
 Run it
 ------
@@ -89,11 +89,11 @@ there.
 
 Unattended:
 
-    ansible-playbook -i inventory/production.ini playbooks/ansible/initial_configure_step2.yaml \
+    ansible-playbook -i inventory/production.yml playbooks/ansible/initial_configure_step2.yaml \
       -e prompting_engine_interactive=false \
       -e '{"setup_secrets_prompt_answers": {"replace_secrets": true, "email_main": "me@example.com"}}'
 
-    ansible-playbook -i inventory/production.ini playbooks/ansible/initial_configure_group.yaml \
+    ansible-playbook -i inventory/production.yml playbooks/ansible/initial_configure_group.yaml \
       -e prompting_engine_interactive=false \
       -e '{"setup_secrets_prompt_answers": {"group": "vpn_node", "keep_existing": true}}'
 

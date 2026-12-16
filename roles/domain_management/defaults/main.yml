@@ -24,7 +24,7 @@ dns_sync_scan_all_zones: true
 dns_sync_allow_delete_all: false
 # Inventory files that must all be loaded: environments share DNS names, so a
 # value is only an orphan when no host of ANY inventory declares it. Unset means
-# every `*.ini` of the inventory directory.
+# every `*.yml` (NetBox inventory) of the inventory directory.
 # dns_sync_inventories: []
 # Tags (besides the primary filter) that scope the sync. Unset means every other
 # `dns_hosting_tags` value of the loaded hosts (e.g. `environment=production` and

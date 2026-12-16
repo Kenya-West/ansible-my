@@ -1,0 +1,197 @@
+---
+# Migration (2026-12-15): the inventory moves from the INI files to NetBox.
+#
+# Makes the `group:*` tags of the NetBox virtual machines say what the INI
+# inventories say, environment by environment, before the INI files retire:
+#   * a group the host is in, in every environment (env:* tag) it has, becomes
+#     `group:<group>`;
+#   * a group it is in, in some of its environments only, becomes
+#     `group:<group>@<env>` for each of them (a production server that staging
+#     hosts also use as their analytics server);
+#   * `web` is left out where the inventory computes it (the host is in
+#     vpn_node or web_private there), kept elsewhere (servers running Caddy);
+#   * `inventory_groups` leaves local_context_data.ansible: the tags are the
+#     only source of the groups.
+# Other tags, and hosts of NetBox in no INI file, are left alone. Hosts of the
+# INI files missing in NetBox are reported.
+#
+# Run it from the controller, before archiving the INI files, with
+# NETBOX_TOKEN exported (a write token); look first:
+#
+#   ansible-playbook playbooks/ansible/migrations/inventory/20261215_netbox_groups_from_ini.yaml --check --diff
+#   ansible-playbook playbooks/ansible/migrations/inventory/20261215_netbox_groups_from_ini.yaml
+#
+# Options (-e):
+#   migrate_netbox_url        NetBox URL (default: api_endpoint of inventory/production.yml)
+#   migrate_netbox_ini_files  the INI files, environment = file name
+#                             (default: every *.ini of inventory/)
+#   migrate_netbox_hosts      only these hosts (default: all)
+
+- name: Derive the NetBox group tags from the INI inventories
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  become: false
+
+  vars:
+    migrate_netbox_project_root: "{{ (playbook_dir ~ '/../../../..') | realpath }}"
+    migrate_netbox_inventory_dir: "{{ migrate_netbox_project_root }}/inventory"
+    migrate_netbox_url: >-
+      {{ (lookup('ansible.builtin.file', migrate_netbox_inventory_dir ~ '/production.yml') | from_yaml).api_endpoint }}
+    migrate_netbox_token: "{{ lookup('ansible.builtin.env', 'NETBOX_TOKEN') }}"
+    migrate_netbox_ini_files: "{{ query('ansible.builtin.fileglob', migrate_netbox_inventory_dir ~ '/*.ini') | sort }}"
+    migrate_netbox_hosts: []
+    # Groups the NetBox inventory computes, and the groups that make it.
+    migrate_netbox_computed:
+      web: [vpn_node, web_private]
+    __lookup:
+      api_endpoint: "{{ migrate_netbox_url }}"
+      token: "{{ migrate_netbox_token }}"
+
+  tasks:
+    - name: Check the inputs
+      ansible.builtin.assert:
+        that:
+          - migrate_netbox_token | length > 0
+          - migrate_netbox_ini_files | length > 0
+        fail_msg: Export NETBOX_TOKEN, and keep the INI files in {{ migrate_netbox_inventory_dir }}.
+        quiet: true
+
+    - name: Read the groups of every host of each INI file
+      ansible.builtin.command:
+        argv:
+          - ansible
+          - -i
+          - "{{ item }}"
+          - localhost
+          - -m
+          - ansible.builtin.debug
+          - -a
+          - "msg={{ '{{' }} dict(groups['all'] | zip(groups['all'] | map('extract', hostvars, 'group_names'))) {{ '}}' }}"
+      environment:
+        ANSIBLE_STDOUT_CALLBACK: ansible.builtin.json
+        ANSIBLE_LOAD_CALLBACK_PLUGINS: "1"
+      loop: "{{ migrate_netbox_ini_files }}"
+      register: __ini
+      changed_when: false
+      # An INI file that does not parse reads as an empty inventory: stop.
+      failed_when: __ini.rc != 0 or 'Unable to parse' in __ini.stderr
+      check_mode: false
+
+    - name: Read the virtual machines and tags of NetBox
+      ansible.builtin.set_fact:
+        __vms: "{{ query('netbox.netbox.nb_lookup', 'virtual-machines', **__lookup) | map(attribute='value') | list }}"
+        __tags: >-
+          {{ query('netbox.netbox.nb_lookup', 'tags', **__lookup) | map(attribute='value')
+             | items2dict(key_name='name', value_name='slug') }}
+        # {env: {host: [groups]}}
+        __ini_groups: >-
+          {%- set out = {} -%}
+          {%- for r in __ini.results -%}
+          {%-   set play = (r.stdout | from_json).plays[0] -%}
+          {%-   set _ = out.update({r.item | basename | splitext | first: play.tasks[0].hosts.localhost.msg}) -%}
+          {%- endfor -%}
+          {{ out }}
+
+    - name: Settle the group tags of every virtual machine
+      ansible.builtin.set_fact:
+        __plan: >-
+          {%- set plan = [] -%}
+          {%- for vm in __vms if vm.name in __ini_groups.values() | map('list') | flatten
+                               and (migrate_netbox_hosts | length == 0 or vm.name in migrate_netbox_hosts) -%}
+          {%-   set names = vm.tags | map(attribute='name') | list -%}
+          {%-   set envs = names | select('match', '^env:') | map('regex_replace', '^env:', '') | list -%}
+          {%-   set listed_in = __ini_groups | dict2items | selectattr('value', 'contains', vm.name)
+                              | map(attribute='key') | list -%}
+          {%-   set per_env = {} -%}
+          {%-   for e in envs -%}
+          {%-     set gs = __ini_groups.get(e, {}).get(vm.name, []) | reject('equalto', 'ungrouped') | list -%}
+          {%-     set kept = [] -%}
+          {%-     for g in gs -%}
+          {%-       if g not in migrate_netbox_computed or gs | intersect(migrate_netbox_computed[g]) | length == 0 -%}
+          {%-         set _ = kept.append(g) -%}
+          {%-       endif -%}
+          {%-     endfor -%}
+          {%-     set _ = per_env.update({e: kept}) -%}
+          {%-   endfor -%}
+          {%-   set wanted = [] -%}
+          {%-   for g in per_env.values() | flatten | unique | sort -%}
+          {%-     set inside = per_env | dict2items | selectattr('value', 'contains', g) | map(attribute='key') | list -%}
+          {%-     if inside | length == envs | length -%}
+          {%-       set _ = wanted.append('group:' ~ g) -%}
+          {%-     else -%}
+          {%-       for e in inside | sort -%}{%- set _ = wanted.append('group:' ~ g ~ '@' ~ e) -%}{%- endfor -%}
+          {%-     endif -%}
+          {%-   endfor -%}
+          {%-   set others = names | reject('match', '^group:') | list -%}
+          {%-   set ctx = vm.local_context_data | default({}, true) -%}
+          {%-   set ansible_ctx = (ctx.ansible | default({}, true)) | dict2items | rejectattr('key', 'equalto', 'inventory_groups') | items2dict -%}
+          {%-   set new_ctx = ctx | dict2items | rejectattr('key', 'equalto', 'ansible') | items2dict
+                              | combine({'ansible': ansible_ctx} if ansible_ctx | length > 0 else {}) -%}
+          {%-   set _ = plan.append({'name': vm.name, 'envs': envs,
+                                     'missing_in_ini': envs | reject('in', listed_in) | list,
+                                     'old': names | select('match', '^group:') | sort,
+                                     'new': wanted,
+                                     'tags': (others + wanted) | sort,
+                                     'context_old': ctx,
+                                     'context_new': new_ctx}) -%}
+          {%- endfor -%}
+          {{ plan }}
+        __ini_only: >-
+          {{ __ini_groups.values() | map('list') | flatten | unique | difference(__vms | map(attribute='name')) | sort }}
+
+    - name: Report the hosts of the INI files that NetBox does not have
+      ansible.builtin.debug:
+        msg: "Not in NetBox, left out: {{ __ini_only | join(', ') }}"
+      when: __ini_only | length > 0
+
+    - name: Report the hosts whose environment has no INI entry for them
+      ansible.builtin.debug:
+        msg: "{{ item.name }} is tagged env:{{ item.missing_in_ini | join(', env:') }} but no such INI lists it: it joins no group there."
+      loop: "{{ __plan | selectattr('missing_in_ini') | list }}"
+      loop_control:
+        label: "{{ item.name }}"
+
+    - name: Show the group tags that change
+      ansible.builtin.debug:
+        msg:
+          - "{{ item.name }} ({{ item.envs | join(', ') }})"
+          - "remove: {{ item.old | difference(item.new) }}"
+          - "add:    {{ item.new | difference(item.old) }}"
+      loop: "{{ __plan }}"
+      loop_control:
+        label: "{{ item.name }}"
+      when: item.old != item.new
+
+    - name: Create the missing tags
+      netbox.netbox.netbox_tag:
+        netbox_url: "{{ migrate_netbox_url }}"
+        netbox_token: "{{ migrate_netbox_token }}"
+        data:
+          name: "{{ item }}"
+          slug: "{{ item | lower | regex_replace('[^a-z0-9]+', '-') | regex_replace('^-|-$', '') }}"
+          color: 2196f3
+          description: Ansible inventory group, one environment
+        state: present
+      loop: "{{ __plan | map(attribute='new') | flatten | unique | difference(__tags.keys() | list) | sort }}"
+
+    - name: Write the tags and the local context of every virtual machine
+      netbox.netbox.netbox_virtual_machine:
+        netbox_url: "{{ migrate_netbox_url }}"
+        netbox_token: "{{ migrate_netbox_token }}"
+        data:
+          name: "{{ item.name }}"
+          tags: >-
+            {{ item.tags | map('extract', __tags | combine(dict(item.tags | zip(item.tags | map('lower')
+               | map('regex_replace', '[^a-z0-9]+', '-') | map('regex_replace', '^-|-$', '')))
+               | dict2items | rejectattr('key', 'in', __tags) | items2dict)) | list }}
+          local_context_data: "{{ item.context_new }}"
+        state: present
+      loop: "{{ __plan }}"
+      loop_control:
+        label: "{{ item.name }}"
+      # In check mode a tag the run would create does not exist yet: the change
+      # of such a host is shown by "Show the group tags that change" only.
+      when:
+        - item.old != item.new or item.context_old != item.context_new
+        - not ansible_check_mode or item.tags | difference(__tags.keys() | list) | length == 0

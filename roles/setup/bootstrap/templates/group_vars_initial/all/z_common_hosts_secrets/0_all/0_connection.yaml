@@ -1,0 +1,5 @@
+# Privilege escalation on every host, with the password of the standard user.
+# Written by roles/setup/bootstrap (step 1 of the initial configuration).
+ansible_become: true
+ansible_become_method: sudo
+ansible_become_pass: "{{ root_password }}"

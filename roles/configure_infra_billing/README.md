@@ -21,7 +21,7 @@ connector-managed domains retain their API price/due date.
 
 ```sh
 # Domains only: avoids unrelated enabled hosts and provider accounts.
-ansible-playbook -i inventory/production.ini \
+ansible-playbook -i inventory/production.yml \
   playbooks/observability/server/infra_billing_domains.yaml --limit=<server> --check
 ```
 
@@ -113,9 +113,9 @@ services with a GET and updates **existing** values in each related node's
 infra-billing.
 
 ```sh
-ansible-playbook -i inventory/production.ini \
+ansible-playbook -i inventory/production.yml \
   playbooks/observability/server/infra_billing_pull.yaml --check --diff   # preview
-ansible-playbook -i inventory/production.ini \
+ansible-playbook -i inventory/production.yml \
   playbooks/observability/server/infra_billing_pull.yaml                  # apply
 ```
 

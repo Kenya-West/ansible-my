@@ -6,7 +6,7 @@ creation or guessed connector kinds. Missing services can be imported through
 infra-billing's account sync, which may also import balances/payment history.
 
 ```sh
-ansible-playbook -i inventory/production.ini \
+ansible-playbook -i inventory/production.yml \
   playbooks/ansible/infrastructure/add_host_to_billing.yaml \
   -e setup_infra_billing_host=vendor-de-1 --check
 ```
@@ -21,7 +21,7 @@ always previews first and asks for `yes`.
 Unattended preview/apply:
 
 ```sh
-ansible-playbook -i inventory/production.ini \
+ansible-playbook -i inventory/production.yml \
   playbooks/ansible/infrastructure/add_host_to_billing.yaml \
   -e setup_infra_billing_host=vendor-de-1 \
   -e 'setup_infra_billing_project=My Project' \

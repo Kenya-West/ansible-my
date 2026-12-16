@@ -444,7 +444,7 @@ whatever sells the tiers. To give everyone the strongest tier once, when tiers
 are introduced:
 
 ```sh
-ansible-playbook -i inventory/production.ini playbooks/anti_censorship/server/remnawave_generate_squads.yaml \
+ansible-playbook -i inventory/production.yml playbooks/anti_censorship/server/remnawave_generate_squads.yaml \
   -e vpn_server_remnawave_tiers_assign_all_users=ultra
 ```
 
@@ -644,8 +644,8 @@ vpn_server_remnawave_tags:
 ```
 
 With several primary tags a host is the role's only when it carries all of
-them, so above, a run with `staging.ini` never touches the hosts a run with
-`production.ini` published on the same panel, and the other way round.
+them, so above, a run with `staging.yml` never touches the hosts a run with
+`production.yml` published on the same panel, and the other way round.
 
 - The panel is read through `kenyawest.remnawave.remnawave` with only
   `remnawave_gather` set, and its hosts are split into the ones carrying
@@ -691,7 +691,7 @@ asks for `yes`, and deletes them. Hosts without the primary tags are never
 touched.
 
 ```sh
-ansible-playbook -i inventory/production.ini playbooks/anti_censorship/server/remnawave_clean_hosts.yaml
+ansible-playbook -i inventory/production.yml playbooks/anti_censorship/server/remnawave_clean_hosts.yaml
   # -e vpn_server_remnawave_hosts_clean_state=disabled   disable instead of delete
   # -e vpn_server_remnawave_hosts_clean_confirm=true     do not ask
 ```
@@ -1106,9 +1106,9 @@ modified, left out and retired.
 so the model is built once for all of them, and ends with [verify](#verifying):
 
 ```sh
-ansible-playbook -i inventory/production.ini playbooks/anti_censorship/server/remnawave_generate_all.yaml --check --diff
-ansible-playbook -i inventory/production.ini playbooks/anti_censorship/server/remnawave_generate_all.yaml
-ansible-playbook -i inventory/production.ini playbooks/anti_censorship/server/remnawave_verify.yaml
+ansible-playbook -i inventory/production.yml playbooks/anti_censorship/server/remnawave_generate_all.yaml --check --diff
+ansible-playbook -i inventory/production.yml playbooks/anti_censorship/server/remnawave_generate_all.yaml
+ansible-playbook -i inventory/production.yml playbooks/anti_censorship/server/remnawave_verify.yaml
 ```
 
 A run against a panel other than the inventory's - a throwaway one - is a

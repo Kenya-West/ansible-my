@@ -1,0 +1,3 @@
+# Connection of every host; the inventory (NetBox) carries only per-host
+# exceptions (local_context_data.ansible: ansible_port, ansible_connection...).
+ansible_user: "{{ standard_user }}"

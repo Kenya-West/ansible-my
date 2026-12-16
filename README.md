@@ -196,6 +196,7 @@ This includes:
 - **Ansible** 2.9+ with required collections
 - **Python** 3.8+
 - **SSH access** to target servers
+- **NetBox** 4.5+ holding the inventory, and an API token (see [Inventory in NetBox](#inventory-in-netbox))
 - **sudo privileges** on target servers
 
 ### Installation
@@ -213,6 +214,8 @@ Dive into [wiki](https://github.com/Kenya-West/ansible-my/wiki/Preparing-Ansible
 2. **Install Ansible dependencies**:
    ```bash
    ansible-galaxy install -r roles/requirements.yaml
+   # NetBox v2 tokens (nbt_...) need pynetbox 7.6+, for the Python Ansible runs on
+   pip install --user 'pynetbox>=7.6'
    ```
 
 3. **Install development tools** (optional):
@@ -222,6 +225,47 @@ Dive into [wiki](https://github.com/Kenya-West/ansible-my/wiki/Preparing-Ansible
    pipx install ansible-lint
    pipx inject --include-apps ansible-lint ansible
    ```
+
+### Inventory in NetBox
+
+The hosts and their groups live in [NetBox](https://netboxlabs.com/).
+`inventory/production.yml` and `inventory/staging.yml` (written by step 1 of
+the configuration, not in git) each read one environment through
+[`inventory_plugins/netbox_vars.py`](inventory_plugins/netbox_vars.py). That
+plugin is `netbox.netbox.nb_inventory` that loads `inventory/group_vars/all/`
+first. Ansible parses an inventory before it loads group_vars, so with the
+stock plugin the token could not be a variable. The token is the variable
+`netbox_token`, kept with the other secrets:
+
+```yaml
+# inventory/group_vars/all/z_common_hosts_secrets/0_all/1_inventory.yaml (git-ignored)
+netbox_token: nbt_xxxx.yyyy   # read access is enough for plays; the setup wizards write
+```
+
+```bash
+ansible-inventory -i inventory/production.yml --graph
+```
+
+Hosts are virtual machines (status *Active*), described by tags:
+
+| Tag | Meaning |
+| --- | --- |
+| `env:<env>` | The host is in the `<env>` inventory (`inventory/<env>.yml`). A host may be in several. |
+| `group:<group>` | The host is in `<group>` in every environment it is in. |
+| `group:<group>@<env>` | The host is in `<group>` in `<env>` only, e.g. a production server that staging hosts also use as their analytics server. |
+| `provider:`, `country:`, `region:`, `type:` | Descriptive; not read by the inventory. |
+
+`web` needs no tag: every host in `vpn_node` or `web_private` is in it,
+besides the hosts tagged `group:web` explicitly (servers running Caddy).
+The primary IPv4 is `ansible_host`. Per-host connection settings go into
+the VM's *local config context* as `{"ansible": {...}}`: `ansible_host` (a
+DNS name), `ansible_port`, `ansible_connection`, `ansible_become`,
+`ansible_become_exe`. NetBox fields are available as `netbox_*` host
+variables (`netbox_site`, `netbox_cluster`, `netbox_tags`, ...).
+
+The setup wizards (`add_host_initial.yaml`, `add_host_private.yaml`,
+`add_server_initial.yaml`) create the NetBox records themselves; see
+[`roles/setup/common`](roles/setup/common/README.md).
 
 ### Configuration
 
@@ -234,14 +278,14 @@ Dive into wiki for detailed configuration steps.
 The steps are launchers of the roles under `roles/setup/`; each role's README has the details:
 
 ```bash
-# 1. inventory file, localhost in its sections, standard user
-ansible-playbook -i inventory/production.ini playbooks/scenarios/initial_configure_step1.yaml
+# 1. NetBox inventory file, localhost in NetBox, standard user
+ansible-playbook -i inventory/production.yml playbooks/scenarios/initial_configure_step1.yaml
 # 2. secrets the nodes share, in inventory/group_vars/all/z_common_hosts_secrets
-ansible-playbook -i inventory/production.ini playbooks/scenarios/initial_configure_step2.yaml
+ansible-playbook -i inventory/production.yml playbooks/scenarios/initial_configure_step2.yaml
 # 3. a new host: its inventory record and inventory/host_vars/<hostname>/
-ansible-playbook -i inventory/production.ini playbooks/ansible/node/add_host_initial.yaml
+ansible-playbook -i inventory/production.yml playbooks/ansible/node/add_host_initial.yaml
 # 4. a new server: its inventory record and inventory/host_vars/<hostname>/ with its own secrets
-ansible-playbook -i inventory/production.ini playbooks/ansible/server/add_server_initial.yaml
+ansible-playbook -i inventory/production.yml playbooks/ansible/server/add_server_initial.yaml
 ```
 
 ## 📖 Usage
@@ -395,9 +439,7 @@ It is a standard Ansible project structure with a few customizations to fit the 
 ansible-my/
 ├── *.yaml                        # Playbooks
 ├── action_plugins/               # Python action plugins
-├── inventory/                    # Inventory files
-│   ├── production_example.ini
-│   └── staging_example.ini
+├── inventory/                    # NetBox inventories (production.yml, staging.yml), group_vars, host_vars
 ├── group_vars/                   # Group-specific variables
 ├── host_vars/                    # Host-specific variables
 ├── roles/                        # Ansible custom roles
