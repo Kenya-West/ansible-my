@@ -28,8 +28,6 @@ host_vars/*
 
 # Inventory
 inventory/*
-!inventory/production_example.ini
-!inventory/staging_example.ini
 !inventory/group_vars
 inventory/group_vars/all/z_common_hosts_secrets/*
 !inventory/group_vars/all/z_common_hosts_secrets/.gitkeep

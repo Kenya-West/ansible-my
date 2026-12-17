@@ -1,0 +1,59 @@
+---
+# Settle where NetBox is and which environments a new host joins, from the
+# NetBox inventories (netbox.netbox.nb_inventory configs) the play runs with.
+#
+# Sets:
+#   setup_netbox_sources     the loaded inventory sources that are NetBox configs
+#   setup_netbox_api         {url, token, validate_certs} for the netbox.* modules
+#   setup_netbox_envs_final  the env:<name> environments of a new host; the name
+#                            of an inventory is its file name (production.yml)
+
+- name: Read the NetBox inventories the play runs with
+  ansible.builtin.set_fact:
+    setup_netbox_sources: >-
+      {%- set out = [] -%}
+      {%- for src in ansible_inventory_sources | default([]) -%}
+      {%-   if src is file and src is search('\.ya?ml$') -%}
+      {%-     set cfg = lookup('ansible.builtin.file', src) | from_yaml -%}
+      {%-     if cfg is mapping and cfg.plugin | default('') in ['netbox_vars', 'netbox.netbox.nb_inventory', 'nb_inventory'] -%}
+      {%-       set _ = out.append({'path': src,
+                                    'env': src | basename | splitext | first,
+                                    'api_endpoint': cfg.api_endpoint | default('')}) -%}
+      {%-     endif -%}
+      {%-   endif -%}
+      {%- endfor -%}
+      {{ out }}
+  delegate_to: localhost
+  run_once: true
+
+- name: Settle the NetBox API and the environments
+  ansible.builtin.set_fact:
+    setup_netbox_api:
+      url: >-
+        {{ (setup_netbox_url | default('', true)
+            or (setup_netbox_sources | map(attribute='api_endpoint') | select | first | default(''))) | trim }}
+      token: "{{ setup_netbox_token }}"
+      validate_certs: "{{ setup_netbox_validate_certs | bool }}"
+    setup_netbox_envs_final: >-
+      {{ setup_netbox_envs if setup_netbox_envs | length > 0
+         else setup_netbox_sources | map(attribute='env') | unique | list }}
+  no_log: true
+  delegate_to: localhost
+  run_once: true
+
+- name: Check that NetBox can be reached
+  ansible.builtin.assert:
+    that:
+      - setup_netbox_api.url | length > 0
+      - setup_netbox_api.token | length > 0
+      - setup_netbox_envs_final | length > 0
+    fail_msg: >-
+      The inventory lives in NetBox. Run the play with a NetBox inventory
+      (-i inventory/production.yml), with netbox_token set in
+      group_vars/all/z_common_hosts_secrets/0_all/1_inventory.yaml; or set
+      setup_netbox_url and setup_netbox_envs.
+      URL: '{{ setup_netbox_api.url }}', token set: {{ setup_netbox_api.token | length > 0 }},
+      environments: {{ setup_netbox_envs_final }}.
+    quiet: true
+  delegate_to: localhost
+  run_once: true

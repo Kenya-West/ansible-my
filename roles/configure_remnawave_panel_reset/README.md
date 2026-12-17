@@ -5,7 +5,7 @@ Wipes the data of a Remnawave panel. It is meant for a development panel
 whose database is thrown away again and again. Launcher:
 `playbooks/maintenance/remnawave_panel_reset.yaml`.
 
-    ansible-playbook -i inventory/staging.ini playbooks/maintenance/remnawave_panel_reset.yaml \
+    ansible-playbook -i inventory/staging.yml playbooks/maintenance/remnawave_panel_reset.yaml \
       -l hostvds-hk-1 -e remnawave_panel_reset_confirm=hostvds-hk-1
 
 1. Refuses to run unless `remnawave_panel_reset_confirm` is the panel's

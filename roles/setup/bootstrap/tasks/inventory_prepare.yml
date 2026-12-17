@@ -11,22 +11,61 @@
     get_checksum: false
   register: __setup_bootstrap_inventory_stat
 
-- name: Create {{ setup_bootstrap_inventory_file }} from the template
+- name: Read the NetBox URL from {{ setup_bootstrap_inventory_file | basename }}
+  ansible.builtin.set_fact:
+    setup_bootstrap_netbox_url: >-
+      {{ (lookup('ansible.builtin.file', setup_bootstrap_inventory_file) | from_yaml).api_endpoint | default('') }}
+  when: __setup_bootstrap_inventory_stat.stat.exists
+
+- name: Ask for the NetBox URL and token
+  ansible.builtin.include_role:
+    name: ansible-prompting-engine
+  vars:
+    prompting_engine_spec_file: "{{ setup_bootstrap_role_path }}/vars/prompts/netbox.yml"
+    prompting_engine_answers: "{{ setup_bootstrap_prompt_answers }}"
+  when: not __setup_bootstrap_inventory_stat.stat.exists or netbox_token | default('') | length == 0
+
+- name: Ensure {{ setup_bootstrap_netbox_token_file | dirname }} exists
+  ansible.builtin.file:
+    path: "{{ setup_bootstrap_netbox_token_file | dirname }}"
+    state: directory
+    mode: "0775"
+  when: setup_bootstrap_netbox_token | default('') | length > 0
+
+- name: Write the NetBox token to {{ setup_bootstrap_netbox_token_file | basename }}
+  ansible.builtin.copy:
+    dest: "{{ setup_bootstrap_netbox_token_file }}"
+    content: "{{ {'netbox_token': setup_bootstrap_netbox_token} | to_nice_yaml }}"
+    mode: "0600"
+    force: false
+  no_log: true
+  when: setup_bootstrap_netbox_token | default('') | length > 0
+
+- name: Use the NetBox token in this run
+  ansible.builtin.set_fact:
+    netbox_token: "{{ setup_bootstrap_netbox_token }}"
+  no_log: true
+  when: setup_bootstrap_netbox_token | default('') | length > 0
+
+- name: Create {{ setup_bootstrap_inventory_file }}
   ansible.builtin.template:
-    src: inventory/production.ini.j2
+    src: "{{ setup_bootstrap_role_path }}/../common/templates/inventory/netbox.yml.j2"
     dest: "{{ setup_bootstrap_inventory_file }}"
     mode: "0644"
+  vars:
+    setup_netbox_url: "{{ setup_bootstrap_netbox_url | trim | regex_replace('/+(api/?)?$', '') }}"
+    setup_netbox_inventory_env: "{{ setup_bootstrap_inventory_env }}"
   when: not __setup_bootstrap_inventory_stat.stat.exists
 
-- name: Ensure localhost is in every section it should be in {{ setup_bootstrap_inventory_file | basename }}
-  community.general.ini_file:
-    path: "{{ setup_bootstrap_inventory_file }}"
-    section: "{{ item }}"
-    option: "{{ setup_bootstrap_localhost_option }}"
-    value: "{{ setup_bootstrap_localhost_value }}"
-    no_extra_spaces: true
-    backup: "{{ ansible_loop.first }}"
-  loop: "{{ setup_bootstrap_localhost_sections }}"
-  loop_control:
-    extended: true
-    extended_allitems: false
+- name: Ensure localhost is in NetBox, in every group it should be in
+  ansible.builtin.include_role:
+    name: setup/common
+    tasks_from: netbox_add_host
+  vars:
+    setup_netbox_url: "{{ setup_bootstrap_netbox_url | trim | regex_replace('/+(api/?)?$', '') }}"
+    setup_netbox_envs:
+      - "{{ setup_bootstrap_inventory_env }}"
+    setup_netbox_add_host_name: "{{ setup_bootstrap_localhost_name }}"
+    setup_netbox_add_host_type: local
+    setup_netbox_add_host_groups: "{{ setup_bootstrap_localhost_sections }}"
+    setup_netbox_add_host_context: "{{ setup_bootstrap_localhost_context }}"

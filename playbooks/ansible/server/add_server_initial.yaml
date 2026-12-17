@@ -5,7 +5,7 @@
 # An existing host (a node, say) can be picked at the first prompt to become a
 # server too. See roles/setup/server.
 #
-#   ansible-playbook -i inventory/production.ini playbooks/ansible/server/add_server_initial.yaml
+#   ansible-playbook -i inventory/production.yml playbooks/ansible/server/add_server_initial.yaml
 
 - name: Create basic server configuration
   hosts: localhost

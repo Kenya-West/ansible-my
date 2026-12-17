@@ -1,0 +1,65 @@
+---
+# Dynamic inventory of the {{ setup_netbox_inventory_env }} environment, read from NetBox by
+# inventory_plugins/netbox_vars.py: netbox.netbox.nb_inventory that loads
+# group_vars/all/ next to this file first, so the token can be a variable.
+# Rendered by roles/setup/bootstrap from roles/setup/common.
+#
+# NetBox conventions (see README.md, "Inventory in NetBox"):
+#   * a virtual machine belongs to an environment by the tag `env:<env>`;
+#   * tag `group:<group>` puts it into <group> in every environment it is in,
+#     tag `group:<group>@<env>` only in <env>;
+#   * `web` is computed: vpn_node, web_private and explicit group:web hosts;
+#   * local_context_data.ansible.{ansible_host,ansible_connection,ansible_port,
+#     ansible_become,ansible_become_exe} become the host variables of the same
+#     name (ansible_host there wins over the primary IPv4).
+#
+# The API token is the variable netbox_token, kept in
+# group_vars/all/z_common_hosts_secrets/0_all/1_inventory.yaml (git-ignored).
+plugin: netbox_vars
+api_endpoint: "{{ setup_netbox_url }}"
+token:
+  type: Bearer
+  value: "{% raw %}{{ netbox_token }}{% endraw %}"
+validate_certs: true
+
+# Virtual machines only, without the data no play reads.
+device_query_filters:
+  - id: 0
+vm_query_filters:
+  - tag: env-{{ setup_netbox_inventory_env }}
+  - status: active
+config_context: false
+interfaces: false
+services: false
+site_data: false
+prefixes: false
+virtual_disks: false
+plurals: false
+group_by: []
+
+# NetBox data as netbox_* host variables: names like `regions` or `tags` would
+# otherwise override the group_vars of the project.
+rename_variables:
+  - pattern: '^(?!ansible_host$)(.+)$'
+    repl: 'netbox_\1'
+
+# Expressions see the NetBox object as the API returns it (tags[].name, ...).
+compose:
+  netbox_inventory_groups: >-
+    tags | map(attribute='name')
+    | select('match', '^group:[^@]+(@{{ setup_netbox_inventory_env }})?$')
+    | map('regex_replace', '^group:', '') | map('regex_replace', '@.*$', '')
+    | unique | sort | list
+  ansible_host: (local_context_data or {}).ansible.ansible_host | default(omit)
+  ansible_connection: (local_context_data or {}).ansible.ansible_connection | default(omit)
+  ansible_port: (local_context_data or {}).ansible.ansible_port | default(omit)
+  ansible_become_exe: (local_context_data or {}).ansible.ansible_become_exe | default(omit)
+  ansible_become: (local_context_data or {}).ansible.ansible_become | default(omit)
+
+keyed_groups:
+  - key: netbox_inventory_groups
+    prefix: ''
+    separator: ''
+
+groups:
+  web: netbox_inventory_groups | intersect(['vpn_node', 'web_private', 'web']) | length > 0

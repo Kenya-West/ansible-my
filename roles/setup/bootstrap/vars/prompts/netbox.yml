@@ -1,0 +1,30 @@
+---
+# Questionnaire of roles/setup/bootstrap, run by the ansible-prompting-engine
+# role when the NetBox inventory file or the NetBox token is missing.
+settings:
+  intro: |-
+    The inventory lives in NetBox: {{ setup_bootstrap_inventory_file | basename }} reads the virtual
+    machines tagged env:{{ setup_bootstrap_inventory_env }} from it. The API token is kept as netbox_token in
+    {{ setup_bootstrap_netbox_token_file | relpath(setup_bootstrap_project_dir) }} (git-ignored).
+
+prompts:
+  - id: netbox_url
+    var: setup_bootstrap_netbox_url
+    prompt: NetBox URL
+    help: The base URL of NetBox, without /api, e.g. https://netbox.example.com.
+    default: "{{ setup_bootstrap_netbox_url | default(lookup('ansible.builtin.env', 'NETBOX_API'), true) }}"
+    when: not __setup_bootstrap_inventory_stat.stat.exists
+    validate:
+      - pattern: '^https?://[^/\s]+(/[^\s]*)?$'
+        msg: "'{{ answer }}' is not an http(s) URL."
+
+  - id: netbox_token
+    var: setup_bootstrap_netbox_token
+    prompt: NetBox API token
+    help: >-
+      A NetBox API token with write access (Admin > API Tokens): the setup
+      playbooks create the NetBox records. A v2 token looks like nbt_xxxx.yyyy.
+    secret: true
+    when: netbox_token | default('') | length == 0
+    validate:
+      - min_length: 20

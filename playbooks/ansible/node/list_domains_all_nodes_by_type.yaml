@@ -1,5 +1,5 @@
 ---
-# Usage: ansible-playbook -i ./inventory/production.ini ./playbooks/ansible/node/list_domains_all_nodes_by_type.yaml [--limit=<host|group|pattern>] [-e domain_type=<type>]
+# Usage: ansible-playbook -i ./inventory/production.yml ./playbooks/ansible/node/list_domains_all_nodes_by_type.yaml [--limit=<host|group|pattern>] [-e domain_type=<type>]
 # Prints, for every host, the domains of one type from domains_keys.remna_node.
 # The type is one of vpn_deployment_domain_prefix.*.type, chosen in the prompting engine
 # menu unless passed with -e domain_type=<type>. Read-only: makes no changes.

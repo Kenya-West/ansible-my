@@ -3,7 +3,7 @@
 # domains, then writes inventory/host_vars/<hostname>/ and the host's inventory
 # sections. See roles/setup/node.
 #
-#   ansible-playbook -i inventory/production.ini playbooks/ansible/node/add_host_initial.yaml
+#   ansible-playbook -i inventory/production.yml playbooks/ansible/node/add_host_initial.yaml
 
 - name: Create basic host configuration
   hosts: localhost

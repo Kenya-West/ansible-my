@@ -46,8 +46,10 @@ What it does
    server only.
 4. Renders `templates/host/0_all/` of `setup/common` and of this role, and
    the directory of every server group joined, into `host_vars/<hostname>/`.
-5. Adds `<hostname> ansible_host=<ip>` to every group's section of the
-   inventory file(s) the play runs with. Joining `web` directly gets the
+5. Adds the server to NetBox (`netbox_add_host` of `setup/common`), with a
+   `group:<group>` tag per group, in the environments of the NetBox
+   inventories the play runs with; an existing host keeps its tags and gets
+   the new ones. Joining `web` directly gets the
    server `playbooks/reverse_proxy/caddy.yaml` and the UFW plays without
    making it a VPN node (`vpn_node`, itself a child of `web`).
 6. Lists the files that still hold `<placeholders>`. For a Remnawave panel,
@@ -127,15 +129,16 @@ For a node to read its own metrics, `host_relations` of the host must resolve
 Run it
 ------
 
-    ansible-playbook -i inventory/production.ini playbooks/ansible/server/add_server_initial.yaml
+    ansible-playbook -i inventory/production.yml playbooks/ansible/server/add_server_initial.yaml
 
 The play must run against the inventory, with localhost listed in it, after
 steps 1 and 2 of the initial configuration, so that `group_vars/all`
-(`standard_user`, `emails`, the internal paths) applies to the controller.
+(`standard_user`, `emails`, the internal paths) applies to the controller,
+and with `netbox_token` set (a write token).
 
 Unattended, e.g. an analytics and Remnawave server in the Netherlands:
 
-    ansible-playbook -i inventory/production.ini playbooks/ansible/server/add_server_initial.yaml \
+    ansible-playbook -i inventory/production.yml playbooks/ansible/server/add_server_initial.yaml \
       -e prompting_engine_interactive=false \
       -e '{"setup_server_prompt_answers": {"provider": "play2go", "country_code": "nl", "index": 4,
            "ip_address": "203.0.113.20", "groups": ["analytics_server", "vpn_server_remnawave"],
@@ -149,7 +152,6 @@ Role variables
 | Variable | Default | Description |
 | --- | --- | --- |
 | `setup_server_inventory_dir` | directory of the inventory the play runs with, else `inventory/` of the project | Where `host_vars/` lives. |
-| `setup_server_inventory_files` | the `.ini` files of `ansible_inventory_sources` | Inventory files that get the server. |
 | `setup_server_groups_required` | `general_vps_prepare`, `domain_management`, `web` | Groups every server joins. |
 | `setup_server_groups_optional` | `analytics_server`, `vpn_server_remnawave`, `backup_restic_server`, `matrix_server` | Server groups offered at the prompt (value: label). |
 | `setup_server_groups_optional_default` | `analytics_server` | The ones chosen when Enter is pressed. |

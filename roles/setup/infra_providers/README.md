@@ -7,9 +7,9 @@ existing fields, credentials and unrelated YAML keys. No host SSH, remote writes
 API credential reveal, billing synchronization or node-file changes.
 
 ```sh
-ansible-playbook -i inventory/production.ini \
+ansible-playbook -i inventory/production.yml \
   playbooks/ansible/infrastructure/regenerate_providers.yaml --check
-ansible-playbook -i inventory/production.ini \
+ansible-playbook -i inventory/production.yml \
   playbooks/ansible/infrastructure/regenerate_providers.yaml
 ```
 

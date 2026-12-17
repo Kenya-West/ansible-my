@@ -56,20 +56,60 @@ logged.
 | `setup_generate_passwords_special_chars` | `-=+!#$()[]` | Special characters allowed. |
 | `setup_generate_passwords_prefix` | `initial_configure_generated_password_` | Prefix of the facts. |
 
-inventory_add_host
-------------------
+netbox_context
+--------------
 
-Adds `<name> ansible_host=<address>` (and optionally `ansible_port=<port>`)
-to sections of INI inventory files, backing up each file once. Used by
-`setup/node` and `setup/server`.
+Settles where NetBox is and which environments a new host joins, from the
+NetBox inventories (`netbox_vars` or `netbox.netbox.nb_inventory` configs) the play runs
+with: `setup_netbox_api` (`url`, `token`, `validate_certs`) and
+`setup_netbox_envs_final`. The environment of an inventory is its file name
+(`inventory/staging.yml` → `env:staging`). Fails when NetBox cannot be
+named or `netbox_token` is unset.
+
+netbox_add_host
+---------------
+
+Adds a host to NetBox, or new groups to a host already in it, following the
+shape of the existing records. Used by `setup/node`, `setup/server` and
+`setup/bootstrap`. It needs `pynetbox` 7.6 or newer on the controller.
+
+- VPS: cluster `<provider>` (found by name, case ignored, else created with
+  type `vps-provider`), site `<cluster> <CC>` (slug `<provider>-<cc>`, region
+  from another site of the same country), role `VPS`.
+- Local machine: cluster `Local`, site `Home`, role `Workstation`.
+- With an address: interface `eth0`, `<address>/32` on it, primary IPv4.
+- Tags: `env:<env>`, `group:<group>`, and for a VPS `provider:`, `country:`,
+  `region:`, `type:vps` (`type:local` otherwise). Missing tags, roles,
+  cluster types, clusters and sites are created; existing ones are left as
+  they are. A host already in NetBox keeps its tags. When it is also in
+  environments other than the target ones, its new groups are written as
+  `group:<group>@<env>`, so that they apply in the target environments only.
+- Ends with `meta: refresh_inventory`.
 
 | Variable | Default | Description |
 | --- | --- | --- |
-| `setup_inventory_add_host_files` | | The INI files. |
-| `setup_inventory_add_host_name` | | The inventory hostname. |
-| `setup_inventory_add_host_address` | | Its `ansible_host`. |
-| `setup_inventory_add_host_port` | omitted | Its optional controller-facing `ansible_port`. |
-| `setup_inventory_add_host_groups` | | The sections it is added to. |
+| `setup_netbox_add_host_name` | | The inventory hostname. |
+| `setup_netbox_add_host_groups` | | The groups it joins. |
+| `setup_netbox_add_host_address` | none | Its IPv4 address. |
+| `setup_netbox_add_host_type` | `vps` | `vps` or `local`. |
+| `setup_netbox_add_host_provider` | | VPS: the provider, as in the hostname. |
+| `setup_netbox_add_host_country_code` | | VPS: the two-letter country code. |
+| `setup_netbox_add_host_context` | `{}` | Host variables kept in `local_context_data.ansible` (`ansible_host`, `ansible_port`, `ansible_connection`, `ansible_become`, `ansible_become_exe`), read by the inventory. |
+| `setup_netbox_url` | `api_endpoint` of the NetBox inventory in use | NetBox URL. |
+| `setup_netbox_token` | `netbox_token` | API token with write access. |
+| `setup_netbox_envs` | environments of the NetBox inventories in use | Environments of a new host. |
+
+The other `setup_netbox_*` defaults name the roles, cluster types, the local
+cluster and site, the interface, and the tag colors.
+
+templates/inventory/netbox.yml.j2
+---------------------------------
+
+The NetBox inventory of one environment (`setup_netbox_inventory_env`,
+`setup_netbox_url`), written by `setup/bootstrap` as
+`inventory/<env>.yml`. It uses the project's `netbox_vars` inventory plugin
+(`inventory_plugins/`, registered in `ansible.cfg`), so `token` can be
+`{{ netbox_token }}` from `group_vars/all`. See "Inventory in NetBox" in the project README.
 
 templates/host/0_all
 --------------------

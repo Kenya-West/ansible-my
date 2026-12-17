@@ -1,5 +1,5 @@
 ---
-# Usage: ansible-playbook -i ./inventory/production.ini ./playbooks/ansible/node/find_domain_host.yaml -e search_domain=example.com
+# Usage: ansible-playbook -i ./inventory/production.yml ./playbooks/ansible/node/find_domain_host.yaml -e search_domain=example.com
 # Searches every host's `domains_keys` for a full or partial match and
 # reports the hostname and the path within `domains_keys` where it was found.
 # Read-only: makes no changes.

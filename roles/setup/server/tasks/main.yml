@@ -10,7 +10,8 @@
 #   3. host_vars.yml          - freshly generated passwords, and
 #                               host_vars/<hostname>/ rendered from
 #                               templates/host/;
-#   4. the server in every group of the inventory file(s).
+#   4. the server in NetBox, in every group, in the environments of the
+#      NetBox inventories in use.
 #
 # The secrets of a server are written into its host_vars and nowhere else:
 # the nodes read them through host_relations.
@@ -28,7 +29,7 @@
       - standard_user is defined
     fail_msg: >-
       The variables of group_vars/all are not loaded. Run the play against the
-      inventory (-i inventory/production.ini) with localhost listed in it, after
+      inventory (-i inventory/production.yml) with localhost listed in it, after
       steps 1 and 2 of the initial configuration.
     quiet: true
   tags:
@@ -78,15 +79,16 @@
   tags:
     - always
 
-- name: Add the server to the inventory file(s)
+- name: Add the server to the NetBox inventory
   ansible.builtin.include_role:
     name: setup/common
-    tasks_from: inventory_add_host
+    tasks_from: netbox_add_host
   vars:
-    setup_inventory_add_host_files: "{{ setup_server_inventory_files }}"
-    setup_inventory_add_host_name: "{{ initial_configure_server_hostname }}"
-    setup_inventory_add_host_address: "{{ setup_server_address }}"
-    setup_inventory_add_host_groups: "{{ setup_server_groups_to_add }}"
+    setup_netbox_add_host_name: "{{ initial_configure_server_hostname }}"
+    setup_netbox_add_host_address: "{{ setup_server_address }}"
+    setup_netbox_add_host_groups: "{{ setup_server_groups_to_add }}"
+    setup_netbox_add_host_provider: "{{ initial_configure_server_provider | default(initial_configure_server_hostname.split('-')[0], true) }}"
+    setup_netbox_add_host_country_code: "{{ initial_configure_server_country_code | default(initial_configure_server_hostname.split('-')[1], true) }}"
   tags:
     - always
 
@@ -108,7 +110,7 @@
            else 'Server ' ~ initial_configure_server_hostname ~ ' (' ~ setup_server_address ~ ') added.' }}
       - "Groups: {{ setup_server_groups_to_add | join(', ') }}."
       - "host_vars, with the secrets of the server: {{ setup_server_host_vars_dir }}/{{ initial_configure_server_hostname }}/"
-      - "Inventory file(s): {{ setup_server_inventory_files | join(', ') }}."
+      - "NetBox: {{ setup_netbox_api.url }}, environment(s) {{ setup_netbox_envs_final | join(', ') }}."
       - >-
         Values to fill in (<placeholders>):
         {{ __setup_server_placeholders.files | map(attribute='path')

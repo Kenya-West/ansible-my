@@ -50,8 +50,13 @@ What the public wizard does
 3. Renders `templates/host/0_all/` of `setup/common` and of this role and, for every group joined that has a
    directory of the same name in `templates/host/`, that directory into
    `host_vars/<hostname>/`.
-4. Adds `<hostname> ansible_host=<ip>` to every group's section of the
-   inventory file(s) the play runs with.
+4. Adds the host to NetBox (`netbox_add_host` of `setup/common`), in the
+   environments of the NetBox inventories the play runs with: a VM in its
+   provider's cluster and site, `eth0` with `<ip>/32` as primary IPv4, and the
+   tags `env:<env>`, `group:<group>` per group, `provider:`, `country:`,
+   `region:`, `type:vps`. A private host goes into the `Local` cluster; an
+   SSH address that is not an IPv4 address, and its SSH port, are kept in
+   `local_context_data.ansible`.
 
 Nothing is written when `host_vars/<hostname>/` already exists.
 
@@ -134,12 +139,12 @@ also selects the shared certificate-copy play in `all_minimal.yaml`. Prefer
 
 Unattended examples (use staging; the playbook writes the selected inventory):
 
-    ansible-playbook -i inventory/staging.ini playbooks/ansible/node/add_host_private.yaml \
+    ansible-playbook -i inventory/staging.yml playbooks/ansible/node/add_host_private.yaml \
       -e prompting_engine_interactive=false \
       -e '{"setup_node_prompt_answers": {"private_hostname": "kw-ubuntu-1", "country_code": "ru",
            "ssh_address": "192.168.1.210", "default_relation_host_choice": "hostvds-hk-1"}}'
 
-    ansible-playbook -i inventory/staging.ini playbooks/ansible/node/add_host_private.yaml \
+    ansible-playbook -i inventory/staging.yml playbooks/ansible/node/add_host_private.yaml \
       -e prompting_engine_interactive=false \
       -e '{"setup_node_prompt_answers": {"private_hostname": "nat-vps-1", "country_code": "de",
            "ssh_address": "ssh.provider.example", "ssh_port": 22051, "private_domain": "internal.example",
@@ -155,7 +160,7 @@ hosted elsewhere still works, with two "no" answers:
 - `dns_managed: false` leaves the host out of `domain_management`. Nothing
   creates, checks or deletes its records: add an A record to its address for
   every name in its `domains`
-  (`ansible -i inventory/production.ini <hostname> -m debug -a var=domains`;
+  (`ansible -i inventory/production.yml <hostname> -m debug -a var=domains`;
   a node also has the shared `net-global-…`/`chain-global-…` names) at your
   DNS provider before deploying it. Records without the `managed-by=ansible`
   tag are never touched by the sync, so a hand-made record on a round-robin
@@ -236,14 +241,15 @@ panel's config profiles, snippets, nodes and hosts; then run
 Run it
 ------
 
-    ansible-playbook -i inventory/production.ini playbooks/ansible/node/add_host_initial.yaml
+    ansible-playbook -i inventory/production.yml playbooks/ansible/node/add_host_initial.yaml
 
 The play must run against the inventory, with localhost listed in it, so
-that `group_vars/all` (the region matchers) applies to the controller.
+that `group_vars/all` (the region matchers) applies to the controller, and
+with `netbox_token` set (a write token).
 
 Unattended, e.g. for a host in Germany:
 
-    ansible-playbook -i inventory/production.ini playbooks/ansible/node/add_host_initial.yaml \
+    ansible-playbook -i inventory/production.yml playbooks/ansible/node/add_host_initial.yaml \
       -e prompting_engine_interactive=false \
       -e '{"setup_node_prompt_answers": {"provider": "hetzner", "country_code": "de", "index": 14,
            "ip_address": "203.0.113.10", "groups": ["vpn_node", "analytics_node", "backup_restic_node"],
@@ -259,7 +265,6 @@ Role variables
 | `setup_node_private_domain_default` | `local` | Internal domain suffix offered at the prompt. |
 | `setup_node_templates_skip` | `3_infrastructure.yaml.j2` (private) or `0_country.yaml.j2` | Files of this role's `templates/host/0_all/` not written. |
 | `setup_node_inventory_dir` | directory of the inventory the play runs with, else `inventory/` of the project | Where `host_vars/` lives. |
-| `setup_node_inventory_files` | the `.ini` files of `ansible_inventory_sources` | Inventory files that get the host. |
 | `setup_node_groups_required` | `general_vps_prepare`, `domain_management` | Groups every host joins. |
 | `setup_node_groups_optional` | `vpn_node`, `analytics_node`, `backup_restic_node` | Groups offered at the prompt (value: label). |
 | `setup_node_groups_optional_default` | all three | The ones chosen when Enter is pressed. |

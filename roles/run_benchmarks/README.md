@@ -12,7 +12,7 @@ inventory/host_vars/<inventory_hostname>/benchmarks/<YYYY-MM-DD_HHMMSS>/01_ip_ch
 Playbook: `playbooks/maintenance/benchmarks.yaml` (group `general_vps_prepare`).
 
 ```sh
-ansible-playbook -i inventory/production.ini playbooks/maintenance/benchmarks.yaml -l <host>
+ansible-playbook -i inventory/production.yml playbooks/maintenance/benchmarks.yaml -l <host>
 # only some of them
 ansible-playbook ... -e '{"benchmarks_select": ["yabs", "bench_sh"]}'
 ```

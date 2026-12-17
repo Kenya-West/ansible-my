@@ -11,8 +11,8 @@
         "assets/hosts-list/**",
         "ansible.cfg",
         "inventory/host_vars/**",
-        "inventory/production.ini",
-        "inventory/staging.ini",
+        "inventory/production.yml",
+        "inventory/staging.yml",
         "inventory/group_vars/all/z_common_hosts_secrets/**"
     ],
     "auto-run-command.rules": [

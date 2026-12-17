@@ -1,0 +1,269 @@
+---
+# Add a host to the NetBox inventory, or add groups to a host already in it,
+# from the controller. The objects follow the shape of the existing records:
+#
+#   VPS:   cluster <provider> (type vps-provider), site "<cluster> <CC>",
+#          role VPS, interface eth0 with <address>/32 as primary IPv4, tags
+#          env:<env> group:<g> provider:<p> country:<cc> region:<continent> type:vps
+#   local: cluster Local, site Home, role Workstation, tags env/group/type:local
+#
+# Tags of a host already in NetBox are kept; the new ones are added. A group
+# goes in as `group:<g>` when the host is in the target environments only, as
+# `group:<g>@<env>` (one per target environment) when it is in others too, so
+# that it does not join the group there.
+#
+# Inputs:
+#   setup_netbox_add_host_name          the inventory hostname
+#   setup_netbox_add_host_groups        the groups it joins
+#   setup_netbox_add_host_address       optional controller-facing IPv4
+#   setup_netbox_add_host_type          vps (default) | local
+#   setup_netbox_add_host_provider      vps: provider, as in the hostname
+#   setup_netbox_add_host_country_code  vps: two-letter country code
+#   setup_netbox_add_host_context       optional host variables, kept in
+#                                       local_context_data.ansible
+#                                       (ansible_port, ansible_connection, ...)
+
+- name: Settle the NetBox API and the environments
+  ansible.builtin.include_tasks: netbox_context.yml
+
+- name: Look up {{ setup_netbox_add_host_name }} and the clusters and sites in NetBox
+  ansible.builtin.set_fact:
+    __setup_netbox_vm: >-
+      {{ query('netbox.netbox.nb_lookup', 'virtual-machines', api_filter='name=' ~ setup_netbox_add_host_name, **__setup_netbox_lookup)
+         | map(attribute='value') | first | default({}) }}
+    __setup_netbox_tags: >-
+      {{ query('netbox.netbox.nb_lookup', 'tags', **__setup_netbox_lookup) | map(attribute='value')
+         | items2dict(key_name='name', value_name='slug') }}
+    __setup_netbox_clusters: "{{ query('netbox.netbox.nb_lookup', 'clusters', **__setup_netbox_lookup) | map(attribute='value') | list }}"
+    __setup_netbox_sites: "{{ query('netbox.netbox.nb_lookup', 'sites', **__setup_netbox_lookup) | map(attribute='value') | list }}"
+    __setup_netbox_roles: "{{ query('netbox.netbox.nb_lookup', 'device-roles', **__setup_netbox_lookup) | map(attribute='value.slug') | list }}"
+    __setup_netbox_cluster_types: "{{ query('netbox.netbox.nb_lookup', 'cluster-types', **__setup_netbox_lookup) | map(attribute='value.slug') | list }}"
+  vars:
+    __setup_netbox_lookup:
+      api_endpoint: "{{ setup_netbox_api.url }}"
+      token: "{{ setup_netbox_api.token }}"
+      validate_certs: "{{ setup_netbox_api.validate_certs }}"
+  delegate_to: localhost
+  run_once: true
+
+- name: Settle the NetBox objects of {{ setup_netbox_add_host_name }}
+  ansible.builtin.set_fact:
+    __setup_netbox_host: >-
+      {%- set vps = (setup_netbox_add_host_type | default('vps')) == 'vps' -%}
+      {%- set envs = setup_netbox_envs_final -%}
+      {%- set old_tags = __setup_netbox_vm.tags | default([]) | map(attribute='name') | list -%}
+      {%- set old_envs = old_tags | select('match', '^env:') | map('regex_replace', '^env:', '') | list -%}
+      {%- set all_envs = (old_envs + envs) | unique | list -%}
+      {%- set scoped = all_envs | difference(envs) | length > 0 -%}
+      {%- set tags = [] -%}
+      {%- for e in envs -%}{%- set _ = tags.append('env:' ~ e) -%}{%- endfor -%}
+      {%- for g in setup_netbox_add_host_groups -%}
+      {%-   if scoped -%}
+      {%-     for e in envs -%}{%- set _ = tags.append('group:' ~ g ~ '@' ~ e) -%}{%- endfor -%}
+      {%-   else -%}
+      {%-     set _ = tags.append('group:' ~ g) -%}
+      {%-   endif -%}
+      {%- endfor -%}
+      {%- if vps -%}
+      {%-   set p = setup_netbox_add_host_provider | lower -%}
+      {%-   set cc = setup_netbox_add_host_country_code | lower -%}
+      {%-   set continent = vpn_deployments_country_to_regions_matcher.get(cc, '') -%}
+      {%-   set _ = tags.extend(['provider:' ~ p, 'country:' ~ cc, 'type:vps']) -%}
+      {%-   if continent | length > 0 and continent != 'unknown' -%}
+      {%-     set _ = tags.append('region:' ~ setup_netbox_region_tag_names.get(continent, continent)) -%}
+      {%-   endif -%}
+      {%-   set clusters = __setup_netbox_clusters | selectattr('name', 'match', '(?i)^' ~ (p | regex_escape) ~ '$') | list -%}
+      {%-   set cluster = clusters[0].name if clusters | length > 0 else p -%}
+      {%-   set site_slug = p ~ '-' ~ cc -%}
+      {%-   set sites = __setup_netbox_sites | selectattr('slug', 'equalto', site_slug) | list -%}
+      {%-   set cc_sites = __setup_netbox_sites | selectattr('slug', 'match', '.*-' ~ cc ~ '$') | selectattr('region') | list -%}
+      {{ {'tags': tags | unique | list, 'old_tags': old_tags,
+          'role': setup_netbox_vps_role,
+          'cluster': cluster, 'cluster_new': clusters | length == 0,
+          'cluster_type': setup_netbox_vps_cluster_type,
+          'cluster_description': 'VPS provider ' ~ cluster,
+          'site': sites[0].name if sites | length > 0 else cluster ~ ' ' ~ (cc | upper),
+          'site_slug': site_slug, 'site_new': sites | length == 0,
+          'site_region': cc_sites[0].region.slug if cc_sites | length > 0 else '',
+          'site_description': cluster ~ ' datacenter, country code ' ~ (cc | upper),
+          'comments': ['Provider: ' ~ cluster, 'Country code: ' ~ (cc | upper),
+                       'Sequence number: ' ~ (setup_netbox_add_host_name | regex_replace('^.*-', ''))]
+                      | join(__setup_netbox_newline)} }}
+      {%- else -%}
+      {%-   set _ = tags.append('type:local') -%}
+      {%-   set clusters = __setup_netbox_clusters | selectattr('name', 'equalto', setup_netbox_local_cluster) | list -%}
+      {%-   set sites = __setup_netbox_sites | selectattr('name', 'equalto', setup_netbox_local_site) | list -%}
+      {{ {'tags': tags | unique | list, 'old_tags': old_tags,
+          'role': setup_netbox_local_role,
+          'cluster': setup_netbox_local_cluster, 'cluster_new': clusters | length == 0,
+          'cluster_type': setup_netbox_local_cluster_type,
+          'cluster_description': 'Own machines / control node',
+          'site': setup_netbox_local_site,
+          'site_slug': sites[0].slug if sites | length > 0 else setup_netbox_local_site | lower | regex_replace('[^a-z0-9]+', '-'),
+          'site_new': sites | length == 0, 'site_region': '',
+          'site_description': 'Own machines',
+          'comments': 'Local / own machine'} }}
+      {%- endif -%}
+  vars:
+    __setup_netbox_newline: "\n"
+  delegate_to: localhost
+  run_once: true
+
+- name: Create the missing tags
+  netbox.netbox.netbox_tag:
+    netbox_url: "{{ setup_netbox_api.url }}"
+    netbox_token: "{{ setup_netbox_api.token }}"
+    validate_certs: "{{ setup_netbox_api.validate_certs }}"
+    data:
+      name: "{{ item }}"
+      slug: "{{ item | lower | regex_replace('[^a-z0-9]+', '-') | regex_replace('^-|-$', '') }}"
+      color: "{{ setup_netbox_tag_colors.get(item.split(':')[0], '9e9e9e') }}"
+    state: present
+  loop: "{{ __setup_netbox_host.tags | difference(__setup_netbox_tags.keys() | list) }}"
+  delegate_to: localhost
+  run_once: true
+
+- name: Settle the slugs of the tags of {{ setup_netbox_add_host_name }}
+  ansible.builtin.set_fact:
+    __setup_netbox_tag_slugs: >-
+      {{ __setup_netbox_tags | combine(dict(__setup_netbox_host.tags | zip(__setup_netbox_host.tags
+         | map('lower') | map('regex_replace', '[^a-z0-9]+', '-') | map('regex_replace', '^-|-$', '')))
+         | dict2items | rejectattr('key', 'in', __setup_netbox_tags) | items2dict) }}
+  delegate_to: localhost
+  run_once: true
+
+- name: Create the virtual machine role {{ __setup_netbox_host.role }}
+  netbox.netbox.netbox_device_role:
+    netbox_url: "{{ setup_netbox_api.url }}"
+    netbox_token: "{{ setup_netbox_api.token }}"
+    validate_certs: "{{ setup_netbox_api.validate_certs }}"
+    data:
+      name: "{{ setup_netbox_names.get(__setup_netbox_host.role, __setup_netbox_host.role) }}"
+      slug: "{{ __setup_netbox_host.role }}"
+      color: 607d8b
+      vm_role: true
+    state: present
+  when: __setup_netbox_host.role not in __setup_netbox_roles
+  delegate_to: localhost
+  run_once: true
+
+- name: Create the cluster type {{ __setup_netbox_host.cluster_type }}
+  netbox.netbox.netbox_cluster_type:
+    netbox_url: "{{ setup_netbox_api.url }}"
+    netbox_token: "{{ setup_netbox_api.token }}"
+    validate_certs: "{{ setup_netbox_api.validate_certs }}"
+    data:
+      name: "{{ setup_netbox_names.get(__setup_netbox_host.cluster_type, __setup_netbox_host.cluster_type) }}"
+      slug: "{{ __setup_netbox_host.cluster_type }}"
+    state: present
+  when:
+    - __setup_netbox_host.cluster_new
+    - __setup_netbox_host.cluster_type not in __setup_netbox_cluster_types
+  delegate_to: localhost
+  run_once: true
+
+- name: Create the cluster {{ __setup_netbox_host.cluster }}
+  netbox.netbox.netbox_cluster:
+    netbox_url: "{{ setup_netbox_api.url }}"
+    netbox_token: "{{ setup_netbox_api.token }}"
+    validate_certs: "{{ setup_netbox_api.validate_certs }}"
+    data:
+      name: "{{ __setup_netbox_host.cluster }}"
+      cluster_type: "{{ __setup_netbox_host.cluster_type }}"
+      description: "{{ __setup_netbox_host.cluster_description }}"
+    state: present
+  when: __setup_netbox_host.cluster_new
+  delegate_to: localhost
+  run_once: true
+
+- name: Create the site {{ __setup_netbox_host.site }}
+  netbox.netbox.netbox_site:
+    netbox_url: "{{ setup_netbox_api.url }}"
+    netbox_token: "{{ setup_netbox_api.token }}"
+    validate_certs: "{{ setup_netbox_api.validate_certs }}"
+    data: >-
+      {{ {'name': __setup_netbox_host.site, 'slug': __setup_netbox_host.site_slug, 'status': 'active',
+          'description': __setup_netbox_host.site_description}
+         | combine({'region': __setup_netbox_host.site_region} if __setup_netbox_host.site_region | length > 0 else {}) }}
+    state: present
+  when: __setup_netbox_host.site_new
+  delegate_to: localhost
+  run_once: true
+
+- name: Add {{ setup_netbox_add_host_name }} to NetBox
+  netbox.netbox.netbox_virtual_machine:
+    netbox_url: "{{ setup_netbox_api.url }}"
+    netbox_token: "{{ setup_netbox_api.token }}"
+    validate_certs: "{{ setup_netbox_api.validate_certs }}"
+    data: >-
+      {%- set old_ctx = __setup_netbox_vm.local_context_data | default({}, true) -%}
+      {%- set ctx = old_ctx | combine({'ansible': (old_ctx.ansible | default({}, true))
+                                                  | combine(setup_netbox_add_host_context | default({}))}) -%}
+      {{ {'name': setup_netbox_add_host_name,
+          'cluster': __setup_netbox_host.cluster,
+          'site': __setup_netbox_host.site_slug,
+          'virtual_machine_role': __setup_netbox_host.role,
+          'status': 'active',
+          'tags': (__setup_netbox_host.old_tags + __setup_netbox_host.tags) | unique
+                  | map('extract', __setup_netbox_tag_slugs) | list}
+         | combine({'local_context_data': ctx} if ctx.ansible | length > 0 else {})
+         | combine({'comments': __setup_netbox_host.comments} if __setup_netbox_vm | length == 0 else {}) }}
+    state: present
+  delegate_to: localhost
+  run_once: true
+
+- name: Give {{ setup_netbox_add_host_name }} its address {{ setup_netbox_add_host_address | default('') }}
+  when: setup_netbox_add_host_address | default(none) is not none and setup_netbox_add_host_address | length > 0
+  delegate_to: localhost
+  run_once: true
+  block:
+    - name: Add the interface {{ setup_netbox_interface }}
+      netbox.netbox.netbox_vm_interface:
+        netbox_url: "{{ setup_netbox_api.url }}"
+        netbox_token: "{{ setup_netbox_api.token }}"
+        validate_certs: "{{ setup_netbox_api.validate_certs }}"
+        data:
+          virtual_machine: "{{ setup_netbox_add_host_name }}"
+          name: "{{ setup_netbox_interface }}"
+        state: present
+
+    - name: Assign the address to the interface
+      netbox.netbox.netbox_ip_address:
+        netbox_url: "{{ setup_netbox_api.url }}"
+        netbox_token: "{{ setup_netbox_api.token }}"
+        validate_certs: "{{ setup_netbox_api.validate_certs }}"
+        data:
+          address: "{{ setup_netbox_add_host_address | regex_replace('/.*$', '') }}/32"
+          status: active
+          assigned_object:
+            virtual_machine: "{{ setup_netbox_add_host_name }}"
+            name: "{{ setup_netbox_interface }}"
+          tags: >-
+            {{ (__setup_netbox_host.old_tags + __setup_netbox_host.tags) | select('match', '^env:') | unique
+               | map('extract', __setup_netbox_tag_slugs) | list }}
+        state: present
+
+    - name: Make it the primary IPv4 of {{ setup_netbox_add_host_name }}
+      netbox.netbox.netbox_virtual_machine:
+        netbox_url: "{{ setup_netbox_api.url }}"
+        netbox_token: "{{ setup_netbox_api.token }}"
+        validate_certs: "{{ setup_netbox_api.validate_certs }}"
+        data:
+          name: "{{ setup_netbox_add_host_name }}"
+          primary_ip4: "{{ setup_netbox_add_host_address | regex_replace('/.*$', '') }}/32"
+        state: present
+
+- name: Report the NetBox objects that need a look
+  ansible.builtin.debug:
+    msg: >-
+      {{ 'New site ' ~ __setup_netbox_host.site ~ ' has no region: no other site of country '
+         ~ (setup_netbox_add_host_country_code | upper) ~ ' had one. Set it in NetBox.' }}
+  when:
+    - (setup_netbox_add_host_type | default('vps')) == 'vps'
+    - __setup_netbox_host.site_new
+    - __setup_netbox_host.site_region | length == 0
+  delegate_to: localhost
+  run_once: true
+
+- name: Read the inventory again, with the new host
+  ansible.builtin.meta: refresh_inventory
