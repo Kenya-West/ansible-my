@@ -13,37 +13,26 @@
   become_user: root
   when: remna_egress_left.stat.exists
   block:
-    - name: Stop re-applying it
-      ansible.builtin.systemd_service:
-        name: "{{ item }}"
-        enabled: false
-        state: stopped
-      loop:
-        - "{{ remna_node_egress_unit }}.timer"
-        - "{{ remna_node_egress_unit }}-heal.service"
-        - "{{ remna_node_egress_unit }}.service"
-      failed_when: false
+    - name: Stop re-applying it and remove the units
+      ansible.builtin.include_role:
+        name: kwtoolset/systemd_timer
+      vars:
+        systemd_timer_state: absent
+        systemd_timer_units: "{{ remna_node_egress_systemd_units }}"
 
     - name: Remove its rules, routes and nft table
       ansible.builtin.command:
         argv: [python3, "{{ remna_node_egress_tool }}", flush]
       changed_when: true
 
-    - name: Remove the tool, its units, sysctls and hook
+    - name: Remove the tool, sysctls and hook
       ansible.builtin.file:
         path: "{{ item }}"
         state: absent
       loop:
         - "{{ remna_node_egress_tool }}"
-        - "/etc/systemd/system/{{ remna_node_egress_unit }}.service"
-        - "/etc/systemd/system/{{ remna_node_egress_unit }}-heal.service"
-        - "/etc/systemd/system/{{ remna_node_egress_unit }}.timer"
         - /etc/sysctl.d/95-remna-egress.conf
         - /etc/networkd-dispatcher/routable.d/50-remna-egress
-
-    - name: Forget the units
-      ansible.builtin.systemd_service:
-        daemon_reload: true
 
 # force: a container still on it (compose restart never detaches one) is
 # disconnected; its default route falls back to its other network, which is

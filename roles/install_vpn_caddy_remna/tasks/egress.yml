@@ -170,18 +170,12 @@
         mode: "0755"
       register: remna_egress_tool
 
-    - name: Install the egress service and timer
-      ansible.builtin.template:
-        src: "{{ this_role_path }}/egress/{{ item.src }}"
-        dest: "/etc/systemd/system/{{ item.name | default(remna_node_egress_unit) }}.{{ item.ext }}"
-        owner: root
-        group: root
-        mode: "0644"
-      loop:
-        - {src: remna-egress.service.j2, ext: service}
-        - {src: remna-egress-heal.service.j2, ext: service, name: "{{ remna_node_egress_unit }}-heal"}
-        - {src: remna-egress.timer.j2, ext: timer}
-      register: remna_egress_units
+    - name: Install the egress services and timer
+      ansible.builtin.include_role:
+        name: kwtoolset/systemd_timer
+      vars:
+        systemd_timer_state: present
+        systemd_timer_units: "{{ remna_node_egress_systemd_units }}"
 
     - name: Keep reverse-path checks loose on the egress interface across reboots
       ansible.builtin.template:
@@ -204,12 +198,6 @@
         group: root
         mode: "0755"
       when: remna_egress_dispatcher.stat.isdir | default(false)
-
-    - name: Enable the egress service, which runs before Docker at boot
-      ansible.builtin.systemd_service:
-        name: "{{ remna_node_egress_unit }}.service"
-        enabled: true
-        daemon_reload: "{{ remna_egress_units is changed }}"
 
     # Routes, rules, marks and guards, before the container is (re)created:
     # its first packet already leaves through the egress interface.
