@@ -96,3 +96,40 @@ Pager order is `configure_mise_logs_pagers` (moor, bat, less), first installed w
 Logs written by containers are usually `root:root 0600`: files the user cannot
 read are opened through `sudo`. The password, if sudo needs one, is asked once
 before fzf starts so the previews can use `sudo -n`.
+
+### `vps:units`
+
+Lists the systemd units this repository wrote on the host and acts on one.
+Nothing is registered at deploy time. The task finds them when it runs: unit files
+that carry `X-Managed-By=<configure_mise_units_marker>` (`ansible-my`) in
+`[Unit]`, in `/etc/systemd/system` and in `~/.config/systemd/user` of the
+current user and of every lingering account (`/var/lib/systemd/linger`). A
+unit removed by its role therefore disappears from the list. A service and the
+timer that starts it (`Unit=`, or the same name) are one entry.
+
+The marker is written by `kwtoolset/systemd_timer` (`systemd_timer_marker`) for
+all its callers, and directly in the units of the mongodb/postgres backups, the
+Remnawave restart timer and egress units, and ufw-docker-automated. A new role
+that writes units must add it too. Units written before the marker existed
+show up only after their role ran again; `-A` lists them meanwhile through
+their `Ansible managed` header.
+
+| Command | Effect |
+| --- | --- |
+| `mise run vps:units` | fzf over all units, `systemctl status` as preview, then an action menu |
+| `mise run vps:units -l [query]` | print the table: name, scope (`system` / `user:<account>`), state, last timer run, next run (`off` = timer stopped) |
+| `mise run vps:units topgrade` | an exact name, or a part matching one unit, skips the picker |
+| `mise run vps:units topgrade logs` | …and an action skips the menu |
+| `mise run vps:units -y autorestic-backup start` | mutating actions ask first unless `-y` (required without a terminal) |
+| `mise run vps:units -A` | also units with only an `Ansible managed` header |
+
+Actions: `status`, `logs` (journal at its end in the pager), `follow`,
+`start` / `restart` (no waiting; then follows the journal: ctrl-c stops following,
+not the unit), `stop`, `enable` / `disable` (`--now`, the timer when there is
+one), `cat`. Pagers as for `vps:logs` (`-p`, `LOGS_PAGER`).
+
+System units go through `sudo systemctl`. A user unit of another account goes through
+`sudo -u <account> env XDG_RUNTIME_DIR=/run/user/<uid> systemctl --user`, which also
+works where `--machine=<account>@` does not (systemd < 248). Its journal is read as
+root with `_SYSTEMD_USER_UNIT=` / `USER_UNIT=` plus `_UID=`, because `--user-unit`
+would match root's uid. The sudo password, if needed, is asked once up front.

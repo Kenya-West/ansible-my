@@ -82,6 +82,8 @@ blocks instead of leaking:
 - `remna-egress check` stops the container when its default route is not the
   egress network, or it is not attached to it. Docker reconnects containers
   *without* their `gw_priority` when a network is recreated.
+- The three units are defined in `remna_node_egress_systemd_units` and installed
+  through `kwtoolset/systemd_timer` (so `mise run vps:units` lists them).
 - At boot `remna-egress.service` runs before Docker (`prepare`, which never
   asks Docker), so the container's first packet is already routed.
 - `remna-egress.timer` runs `remna-egress-heal.service` (`apply`, after

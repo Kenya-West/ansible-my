@@ -1,0 +1,428 @@
+#!/usr/bin/env bash
+#MISE description={{ item.description | default('Manage systemd units of this repository') | to_json }}
+#MISE dir="{{ '{{cwd}}' }}"
+#MISE raw=true
+#MISE quiet=true
+# {{ ansible_managed }} (role configure_mise)
+
+set -euo pipefail
+
+task_name={{ (configure_mise_remote_scripts_namespace ~ ':' ~ item.name) | quote }}
+marker={{ configure_mise_units_marker | quote }}
+tail_lines={{ configure_mise_logs_tail_lines | int }}
+default_pagers={{ configure_mise_logs_pagers | join(' ') | quote }}
+{% raw %}
+actions='status logs follow start restart stop enable disable cat'
+
+usage() {
+    cat <<EOF
+Usage: mise run $task_name [-l] [-A] [-y] [-p PAGER] [QUERY [ACTION]]
+
+Find the systemd units written by this repository (X-Managed-By=$marker),
+system units and user units of every account, and act on one of them.
+A service and the timer that starts it are one entry.
+
+  QUERY     part of the unit name or scope (case-insensitive): one match
+            skips the picker, several open it with only those
+  ACTION    $actions
+            (without it, a menu asks)
+  -l        print the table and exit
+  -A        also list units with only an "Ansible managed" header, written
+            before the marker existed
+  -y        do not ask before start, restart, stop, enable or disable
+  -p PAGER  moor, bat or less for logs (default order: $default_pagers; or LOGS_PAGER)
+  -h        this help (mise run $task_name -- --help works too)
+
+Actions:
+  status    systemctl status of the service and its timer
+  logs      journal of both, in the pager, at the end
+  follow    follow the journal (last $tail_lines lines first)
+  start     start the service now without waiting, then follow its journal
+  restart   restart the service, then follow its journal
+  stop      stop the service
+  enable    enable and start the timer (the service if there is no timer)
+  disable   disable and stop the timer (the service if there is no timer)
+  cat       systemctl cat of both
+
+User units of other accounts are reached through sudo.
+EOF
+}
+
+die() { printf '%s: %s\n' "$task_name" "$*" >&2; exit 1; }
+
+self=$(readlink -f -- "${BASH_SOURCE[0]}")
+me=$(id -un)
+sudo_cmd=(sudo)
+
+# Every directory that may hold our units: "scope<TAB>account<TAB>uid<TAB>dir"
+unit_dirs() {
+    local account uid home
+    printf 'system\troot\t0\t/etc/systemd/system\n'
+    {
+        printf '%s\n' "$me"
+        ls -1 /var/lib/systemd/linger 2>/dev/null || true
+    } | LC_ALL=C sort -u | while IFS= read -r account; do
+        [[ -n "$account" ]] || continue
+        IFS=: read -r _ _ uid _ _ home _ < <(getent passwd "$account") || continue
+        [[ -n "$home" ]] && printf 'user\t%s\t%s\t%s\n' "$account" "$uid" "$home/.config/systemd/user"
+    done
+}
+
+# Marked unit files of one directory: "path<TAB>timer's Unit=<TAB>Description",
+# empty fields as - (a tab is IFS whitespace: empty fields would collapse)
+scan_dir() {
+    local dir=$1 legacy=$2
+    local -a reader=()
+    if [[ ! -r "$dir" || ! -x "$dir" ]]; then
+        reader=("${sudo_cmd[@]}" --)
+        "${reader[@]}" test -d "$dir" 2>/dev/null || return 0
+    else
+        [[ -d "$dir" ]] || return 0
+    fi
+    "${reader[@]}" find "$dir" -maxdepth 1 -type f \( -name '*.service' -o -name '*.timer' \) \
+        -exec awk -v marker="$marker" -v legacy="$legacy" '
+            function out() { if (f != "" && m) printf "%s\t%s\t%s\n", f, (u == "" ? "-" : u), (d == "" ? "-" : d) }
+            FNR == 1 { out(); f = FILENAME; d = ""; u = ""; m = 0 }
+            $0 == "X-Managed-By=" marker { m = 1 }
+            legacy && /^# *Ansible managed/ { m = 1 }
+            /^Description=/ && d == "" { d = substr($0, 13) }
+            /^Unit=/ { u = substr($0, 6) }
+            END { out() }
+        ' {} + 2>/dev/null || true
+}
+
+# One entry per service (with its timer) or lone timer:
+# "id<TAB>description", id = scope|account|uid|service|timer (either may be -)
+discover() {
+    local legacy=$1 scope account uid dir path ref desc base file
+    local -A service timer descs
+    local -a order=()
+    while IFS=$'\t' read -r scope account uid dir; do
+        while IFS=$'\t' read -r path ref desc; do
+            file=${path##*/}
+            if [[ "$file" == *.timer ]]; then
+                [[ "$ref" != - ]] || ref=${file%.timer}.service
+                base=$ref
+                base=${base%.service}
+            else
+                base=${file%.service}
+            fi
+            local key="$scope|$account|$uid|$base"
+            [[ -n "${service[$key]+x}${timer[$key]+x}" ]] || order+=("$key")
+            if [[ "$file" == *.timer ]]; then
+                timer[$key]=$file
+                [[ -n "${descs[$key]:-}" || "$desc" == - ]] || descs[$key]=$desc
+            else
+                service[$key]=$file
+                descs[$key]=$desc
+            fi
+        done < <(scan_dir "$dir" "$legacy")
+    done < <(unit_dirs)
+    for key in "${order[@]}"; do
+        base=${key##*|}
+        printf '%s|%s|%s\t%s\n' "${key%|*}" "${service[$key]:-$base.service}" "${timer[$key]:--}" "${descs[$key]}"
+    done
+}
+
+# Sets scope account uid service timer from an id
+parse_id() {
+    IFS='|' read -r scope account uid service timer <<<"$1"
+    [[ -n "$service" && -n "$timer" ]] || die "bad unit id '$1'"
+}
+
+# systemctl for the manager that owns the parsed unit
+ctl() {
+    if [[ "$scope" == system ]]; then
+        "${sudo_cmd[@]}" -- systemctl "$@"
+    elif [[ "$account" == "$me" ]]; then
+        XDG_RUNTIME_DIR=${XDG_RUNTIME_DIR:-/run/user/$uid} systemctl --user "$@"
+    else
+        # works where systemctl has no --machine=user@ (systemd < 248)
+        "${sudo_cmd[@]}" -u "$account" -- env XDG_RUNTIME_DIR="/run/user/$uid" \
+            DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$uid/bus" systemctl --user "$@"
+    fi
+}
+
+# journalctl matches for the parsed unit and its timer. --user-unit would match
+# the uid of the caller (root under sudo), so user units match _UID explicitly.
+journal() {
+    local -a match=()
+    local name
+    for name in "$service" "$timer"; do
+        [[ "$name" != - ]] || continue
+        if [[ "$scope" == system ]]; then
+            match+=(-u "$name")
+        else
+            ((${#match[@]})) && match+=(+)
+            match+=("_SYSTEMD_USER_UNIT=$name" "_UID=$uid" + "USER_UNIT=$name" "_UID=$uid")
+        fi
+    done
+    "${sudo_cmd[@]}" -- journalctl --no-hostname "$@" "${match[@]}"
+}
+
+units_of() {
+    units=("$service")
+    [[ "$timer" == - ]] || units+=("$timer")
+}
+
+# "Fri 2026-12-18 20:16:41 +07" -> "12-18 20:16"
+short_time() {
+    if [[ "$1" =~ ^[A-Za-z]+\ [0-9]{4}-([0-9]{2}-[0-9]{2})\ ([0-9]{2}:[0-9]{2}) ]]; then
+        REPLY="${BASH_REMATCH[1]} ${BASH_REMATCH[2]}"
+    else
+        REPLY=-
+    fi
+}
+
+# Table: "id<TAB>NAME<TAB>SCOPE<TAB>STATE<TAB>LAST<TAB>NEXT<TAB>DESCRIPTION"
+list_units() {
+    local legacy=$1 entries id desc manager line prop value cur
+    local -A props managers
+    local -a ids=() units
+    entries=$(discover "$legacy")
+    [[ -n "$entries" ]] || return 0
+    while IFS=$'\t' read -r id desc; do
+        ids+=("$id")
+        parse_id "$id"
+        units_of
+        managers["$scope|$account|$uid"]+=" ${units[*]}"
+    done <<<"$entries"
+
+    # One systemctl show per service manager
+    for manager in "${!managers[@]}"; do
+        IFS='|' read -r scope account uid <<<"$manager"
+        read -ra units <<<"${managers[$manager]}"
+        cur=
+        while IFS= read -r line; do
+            [[ -n "$line" ]] || continue
+            prop=${line%%=*} value=${line#*=}
+            if [[ "$prop" == Id ]]; then cur=$value; fi
+            props["$manager|$prop|${cur:-?}"]=$value
+        done < <(ctl show -p Id,ActiveState,SubState,Result,LastTriggerUSec,NextElapseUSecRealtime \
+            "${units[@]}" 2>/dev/null | awk 'BEGIN { RS = ""; FS = "\n" }
+                { id = ""; for (i = 1; i <= NF; i++) if ($i ~ /^Id=/) id = $i
+                  print id; for (i = 1; i <= NF; i++) if ($i !~ /^Id=/) print $i; print "" }' || true)
+    done
+
+    local state name last next active sub result p
+    while IFS=$'\t' read -r id desc; do
+        parse_id "$id"
+        p="$scope|$account|$uid"
+        active=${props["$p|ActiveState|$service"]:-?}
+        sub=${props["$p|SubState|$service"]:-?}
+        result=${props["$p|Result|$service"]:-?}
+        case "$active" in
+            active | activating | deactivating | reloading) state=$sub ;;
+            failed) state=failed ;;
+            inactive) [[ "$result" == success ]] && state=ok || state=$result ;;
+            *) state=$active ;;
+        esac
+        last=- next=-
+        if [[ "$timer" != - ]]; then
+            short_time "${props["$p|LastTriggerUSec|$timer"]:-}"; last=$REPLY
+            short_time "${props["$p|NextElapseUSecRealtime|$timer"]:-}"; next=$REPLY
+            [[ "${props["$p|ActiveState|$timer"]:-}" == active ]] || next=off
+        fi
+        name=${service%.service}
+        [[ "$scope" == system ]] && scope_label=system || scope_label="user:$account"
+        printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$id" "$name" "$scope_label" "$state" "$last" "$next" "${desc:--}"
+    done <<<"$entries"
+}
+
+# Aligned for display, the id stays the first (hidden) field
+render() {
+    { printf 'id\tNAME\tSCOPE\tSTATE\tLAST\tNEXT\tDESCRIPTION\n'; cat; } | column -t -s $'\t' -o '   '
+}
+
+prime_sudo() {
+    sudo -n true 2>/dev/null && return 0
+    printf '%s: units of root and other accounts are read through sudo\n' "$task_name" >&2
+    sudo -v || true
+}
+
+resolve_pager() {
+    local name
+    for name in ${LOGS_PAGER:-$default_pagers}; do
+        case "$name" in
+            moor | less) command -v "$name" >/dev/null && { pager=$name; return 0; } ;;
+            bat | batcat)
+                pager=$(command -v batcat || command -v bat || true)
+                [[ -n "$pager" ]] && return 0
+                ;;
+            *) die "unknown pager '$name' (moor, bat or less)" ;;
+        esac
+        [[ -n "${LOGS_PAGER:-}" ]] && die "pager '$name' is not installed"
+    done
+    die "none of $default_pagers is installed"
+}
+
+# Page "journal $@" at its end, or follow it
+page_journal() {
+    local follow=$1 pager
+    shift
+    resolve_pager
+    if [[ "$follow" == true ]]; then
+        printf '%s: following %s, ctrl-c stops following (the unit keeps running)\n' "$task_name" "$service" >&2
+        case "${pager##*/}" in
+            moor) journal -o short-iso -f "$@" | moor -follow || true ;;
+            less) journal -o short-iso -f "$@" | less -R +F || true ;;
+            *) journal -o short-iso -f "$@" | "$pager" --paging=never --color=always --style=plain --language=log || true ;;
+        esac
+        return 0
+    fi
+    case "${pager##*/}" in
+        moor) journal -o short-iso --no-pager "$@" | moor ;;
+        less) journal -o short-iso --no-pager "$@" | less -R +G ;;
+        *) journal -o short-iso --no-pager "$@" | "$pager" --paging=always --color=always --language=log --file-name="$service" ;;
+    esac
+}
+
+confirm() {
+    [[ "$assume_yes" == true ]] && return 0
+    [[ -t 0 ]] || die "$1: not a terminal, pass -y to confirm"
+    local answer
+    read -r -p "$1? [y/N] " answer
+    [[ "$answer" == [yY]* ]] || die "cancelled"
+}
+
+run_action() {
+    local action=$1 since target
+    local -a units
+    units_of
+    target=$service
+    [[ "$timer" == - ]] || target=$timer
+    case "$action" in
+        status) ctl status --no-pager -l -n 20 -- "${units[@]}" || true ;;
+        logs) page_journal false ;;
+        follow) page_journal true -n "$tail_lines" ;;
+        start | restart)
+            confirm "$action $service ($label)"
+            since=$(date '+%Y-%m-%d %H:%M:%S')
+            ctl "$action" --no-block -- "$service"
+            page_journal true --since "$since"
+            ;;
+        stop)
+            confirm "stop $service ($label)"
+            ctl stop -- "$service"
+            ctl status --no-pager -n 0 -- "$service" || true
+            ;;
+        enable | disable)
+            confirm "$action --now $target ($label)"
+            ctl "$action" --now -- "$target"
+            ctl status --no-pager -n 0 -- "$target" || true
+            ;;
+        cat) ctl cat -- "${units[@]}" ;;
+        *) die "unknown action '$action' ($actions)" ;;
+    esac
+}
+
+pick_unit() {
+    local table=$1 query=$2 self_q
+    printf -v self_q '%q' "$self"
+    printf '%s\n' "$table" | fzf \
+        --header-lines=1 --with-nth=2.. --no-multi --no-sort \
+        --prompt='units> ' --query="$query" \
+        --header="ctrl-r: refresh  ctrl-a: also unmarked Ansible units" \
+        --preview="$self_q --_preview {1}" \
+        --preview-window='down,60%' \
+        --bind="ctrl-r:reload($self_q --_table)" \
+        --bind="ctrl-a:reload($self_q --_table -A)"
+}
+
+pick_action() {
+    local -a list
+    read -ra list <<<"$actions"
+    printf '%s\n' "${list[@]}" | fzf --no-multi --no-sort --prompt="$service ($label)> " --height=~15
+}
+
+# Internal modes used by the fzf picker
+case "${1:-}" in
+    --_table)
+        sudo_cmd=(sudo -n)
+        list_units "$([[ "${2:-}" == -A ]] && echo 1 || echo 0)" | render
+        exit 0
+        ;;
+    --_preview)
+        sudo_cmd=(sudo -n)
+        parse_id "$2"
+        units_of
+        ctl status --no-pager -l -n "$tail_lines" -- "${units[@]}" 2>&1 || true
+        exit 0
+        ;;
+esac
+
+legacy=0 list_only=false assume_yes=false query='' action=''
+while (($#)); do
+    case "$1" in
+        -A | --all) legacy=1 ;;
+        -l | --list) list_only=true ;;
+        -y | --yes) assume_yes=true ;;
+        -p | --pager)
+            [[ $# -ge 2 ]] || die "-p needs a pager name"
+            LOGS_PAGER=$2
+            shift
+            ;;
+        -h | --help)
+            usage
+            exit 0
+            ;;
+        -*) die "unknown option $1 (see -h)" ;;
+        *)
+            if [[ -z "$query" ]]; then
+                query=$1
+            elif [[ -z "$action" ]]; then
+                action=$1
+            else
+                die "only QUERY and ACTION are accepted"
+            fi
+            ;;
+    esac
+    shift
+done
+if [[ -n "$action" && " $actions " != *" $action "* ]]; then
+    die "unknown action '$action' ($actions)"
+fi
+
+prime_sudo
+table=$(list_units "$legacy")
+if [[ -n "$query" ]]; then
+    matched='' exact=''
+    shopt -s nocasematch
+    while IFS=$'\t' read -r id name scope_label rest; do
+        [[ "$name" == "$query" ]] && exact+=$id$'\t'$name$'\t'$scope_label$'\t'$rest$'\n'
+        [[ "$name $scope_label" == *"$query"* ]] && matched+=$id$'\t'$name$'\t'$scope_label$'\t'$rest$'\n'
+    done <<<"$table"
+    shopt -u nocasematch
+    # an exact name wins over names that only contain it
+    [[ -n "$exact" ]] && matched=$exact
+    if [[ -z "$matched" ]]; then
+        hint=
+        if ((!legacy)) && "$self" -l -A "$query" >/dev/null 2>&1; then
+            hint=" (an unmarked Ansible unit matches: add -A)"
+        fi
+        die "no unit matches '$query'$hint"
+    fi
+    table=${matched%$'\n'}
+fi
+[[ -n "$table" ]] || die "no unit carries X-Managed-By=$marker (try -A)"
+
+if [[ "$list_only" == true ]]; then
+    printf '%s\n' "$table" | render | sed 's/^[^ ]* *//'
+    exit 0
+fi
+
+if [[ "$table" == *$'\n'* || -z "$query" ]]; then
+    command -v fzf >/dev/null || die "fzf is not installed; pass a QUERY that matches one unit, or -l to list"
+    selected=$(pick_unit "$(printf '%s\n' "$table" | render)" "$query") || exit 0
+    id=${selected%% *}
+else
+    id=${table%%$'\t'*}
+fi
+parse_id "$id"
+[[ "$scope" == system ]] && label=system || label="user:$account"
+if [[ -z "$action" ]]; then
+    command -v fzf >/dev/null || die "fzf is not installed; pass an ACTION ($actions)"
+    action=$(pick_action) || exit 0
+fi
+run_action "$action"
+{% endraw %}

@@ -35,6 +35,8 @@
           - mongodump_unit_configs[0].scope == 'user'
           - "'Requires' not in mongodump_unit_configs[0].Unit"
           - "'After' not in mongodump_unit_configs[0].Unit"
+          - mongodump_unit_configs[0].Unit['X-Managed-By'] == 'ansible-my'
+          - mongodump_unit_configs[1].Unit['X-Managed-By'] == 'ansible-my'
           - mongodump_unit_configs[1].Timer.Persistent == 'true'
           - mongodump_unit_configs[1].enabled
           - "'--target' in mongodump_unit_configs[0].Service.ExecStart"

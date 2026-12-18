@@ -39,6 +39,7 @@ systemd_unit_configs:
     Unit:
       Description: "Run {{ systemd_timer_name }} script"
       Documentation: "man:systemd.service(5)"
+      X-Managed-By: ansible-my
     Service:
       Type: oneshot
       ExecStart: "/usr/bin/bash {{ systemd_timer_script_path }}"
@@ -64,6 +65,7 @@ systemd_unit_configs:
     Unit:
       Description: "Timer for {{ systemd_timer_name }}"
       Documentation: "man:systemd.timer(5)"
+      X-Managed-By: ansible-my
     Timer:
       Unit: "{{ systemd_timer_name }}.service"
       OnCalendar: "*-*-01/3 03:00:00 Asia/Yakutsk"
@@ -133,6 +135,74 @@ remna_node_egress_rule_priority: 2401
 # How often the routes and marks are checked and put back, e.g. after
 # systemd-networkd reconfigured the interface.
 remna_node_egress_heal_interval: 60s
+# The units of the egress, for kwtoolset/systemd_timer (tasks/egress.yml
+# installs them, tasks/egress_remove.yml removes them). Services are enabled or
+# started by whoever needs them, not by the unit installer: the boot service is
+# only enabled (egress.yml runs `prepare` itself), the heal service is started
+# by the timer and networkd-dispatcher, the timer is started by egress_verify.yml
+# once the container is known to leave the right way.
+remna_node_egress_systemd_path: /etc/systemd/system
+remna_node_egress_systemd_units:
+  # Routes what the container opens out of the egress interface. Runs before
+  # Docker at boot, so the container never starts unrouted; it never asks
+  # Docker anything, which would wait for Docker, which waits for this. The
+  # heal service, after Docker, does the rest.
+  - name: "{{ remna_node_egress_unit }}"
+    type: service
+    scope: system
+    user: root
+    path: "{{ remna_node_egress_systemd_path }}"
+    manage_state: false
+    enabled: true
+    Unit:
+      Description: "Remnawave node egress through {{ remna_node_egress_interface }}"
+      Documentation: "file://{{ remna_node_egress_tool }}"
+      Wants: network-online.target
+      After: network-online.target
+      Before: docker.service
+    Service:
+      Type: oneshot
+      TimeoutStartSec: "60"
+      ExecStart: "/usr/bin/python3 {{ remna_node_egress_tool }} prepare"
+    Install:
+      WantedBy: multi-user.target
+  # Puts the routes, rules and guards back, refreshes the guard of the
+  # container's other addresses, and stops it when its default route is not
+  # the egress network.
+  - name: "{{ remna_node_egress_unit }}-heal"
+    type: service
+    scope: system
+    user: root
+    path: "{{ remna_node_egress_systemd_path }}"
+    manage_state: false
+    enabled: false
+    Unit:
+      Description: "Re-apply the Remnawave node egress through {{ remna_node_egress_interface }}"
+      Documentation: "file://{{ remna_node_egress_tool }}"
+      After: "docker.service {{ remna_node_egress_unit }}.service"
+    Service:
+      Type: oneshot
+      TimeoutStartSec: "120"
+      ExecStart: "/usr/bin/python3 {{ remna_node_egress_tool }} apply"
+  # Puts everything back after whatever removed it (systemd-networkd
+  # reconfiguring the interface, a gateway change, Docker recreating the
+  # container), and stops the container if it leaks.
+  - name: "{{ remna_node_egress_unit }}"
+    type: timer
+    scope: system
+    user: root
+    path: "{{ remna_node_egress_systemd_path }}"
+    manage_state: false
+    enabled: true
+    Unit:
+      Description: "Re-apply the Remnawave node egress every {{ remna_node_egress_heal_interval }}"
+    Timer:
+      OnBootSec: 30s
+      OnUnitActiveSec: "{{ remna_node_egress_heal_interval }}"
+      AccuracySec: 5s
+      Unit: "{{ remna_node_egress_unit }}-heal.service"
+    Install:
+      WantedBy: timers.target
 # Asked from inside the remna container's network namespace after deploying,
 # and from the host, to see which address each leaves with. An IP literal, as
 # the host's resolver is not reachable from the container's namespace; the
