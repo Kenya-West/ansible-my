@@ -1,0 +1,39 @@
+#!/usr/bin/env bash
+# Managed by Ansible (install_analytics_server_victoriametrics, tasks/backup.yml).
+# vmbackup asks VictoriaMetrics for a snapshot, copies it incrementally into the
+# backup directory and deletes the snapshot. Autorestic ships the backup directory
+# (location analytics_server).
+set -euo pipefail
+
+container={{ victoriametrics_backup_container | quote }}
+network={{ victoriametrics_backup_network | quote }}
+data_dir={{ (dest_path_full ~ '/data') | quote }}
+backup_dir={{ victoriametrics_backup_dir | quote }}
+env_file={{ victoriametrics_backup_env_file | quote }}
+tag={{ victoriametrics_backup_vmutils_tag | quote }}
+
+if ! docker container inspect "$container" >/dev/null 2>&1; then
+  echo "Container $container does not exist; nothing to back up." >&2
+  exit 0
+fi
+
+# vmbackup must match the server's version.
+if [ -z "$tag" ]; then
+  tag="$(docker exec "$container" /victoria-metrics-prod -version 2>&1 \
+    | grep -oE 'v[0-9]+\.[0-9]+\.[0-9]+' | head -n 1 || true)"
+fi
+if [ -z "$tag" ]; then
+  echo "Cannot tell the VictoriaMetrics version; set victoriametrics_backup_vmutils_tag." >&2
+  exit 1
+fi
+
+docker run --rm \
+  --network "$network" \
+  --env-file "$env_file" \
+  -v "$data_dir:/storage" \
+  -v "$backup_dir:/backup" \
+  "victoriametrics/vmbackup:$tag" \
+  -envflag.enable \
+  -storageDataPath=/storage \
+  -dst=fs:///backup
+echo "VictoriaMetrics backup ($tag) written to $backup_dir."

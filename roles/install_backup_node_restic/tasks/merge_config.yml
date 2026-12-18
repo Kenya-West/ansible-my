@@ -1,8 +1,21 @@
+- name: Reset the locations contributed by inventory groups
+  ansible.builtin.set_fact:
+    restic_node_group_locations: {}
+
+- name: Collect the locations contributed by inventory groups
+  ansible.builtin.set_fact:
+    restic_node_group_locations: >-
+      {{ restic_node_group_locations | combine(lookup('ansible.builtin.vars', restic_group_locations_var), recursive=True) }}
+  loop: "{{ query('ansible.builtin.varnames', '^backup_restic_node_locations_from_group_.+') | sort }}"
+  loop_control:
+    loop_var: restic_group_locations_var
+
 - name: Set fact for restic_node_vars.locations and restic_node_vars.remotes
   ansible.builtin.set_fact:
     restic_node_vars:
       locations: >-
         {{ backup_restic_node_locations_base
+           | combine(restic_node_group_locations, recursive=True)
            | combine(backup_restic_node_locations_additional|default({}), recursive=True) }}
       remotes: >-
         {{ backup_restic_node_remotes_base

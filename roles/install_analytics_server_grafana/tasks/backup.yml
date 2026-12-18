@@ -1,0 +1,86 @@
+---
+# Consistent snapshot of grafana.db into {{ grafana_backup_dir }}, shipped by the
+# autorestic location analytics_server. Installed when analytics_server_backup_enabled
+# (host in backup_restic_node); removed otherwise or with role_state: absent.
+- name: Decide whether the Grafana backup is installed
+  ansible.builtin.set_fact:
+    grafana_backup_state: >-
+      {{ 'present' if (analytics_server_backup_enabled | bool
+                       and (role_state | default('present')) == 'present') else 'absent' }}
+
+- name: Create the Grafana dump directory
+  become: true
+  become_user: root
+  ansible.builtin.file:
+    path: "{{ grafana_backup_dir }}"
+    state: directory
+    owner: "{{ grafana_backup_user }}"
+    mode: "0700"
+  when: grafana_backup_state == 'present'
+
+- name: Install or remove the Grafana backup and restore scripts
+  ansible.builtin.template:
+    src: "{{ role_path }}/backup/{{ grafana_backup_script }}.j2"
+    dest: "{{ dest_path_full }}/{{ grafana_backup_script }}"
+    mode: "0750"
+  loop: [backup.sh, restore.sh]
+  loop_control:
+    loop_var: grafana_backup_script
+  when: grafana_backup_state == 'present'
+
+- name: Reconcile the Grafana backup service and timer
+  ansible.builtin.include_role:
+    name: kwtoolset/systemd_timer
+  vars:
+    grafana_backup_command: "{{ (dest_path_full ~ '/backup.sh') | quote }}"
+    grafana_backup_monitored_command: >-
+      {{ (cron_wrapped_task_prefix ~ ' --job-name ' ~ grafana_backup_monitor_name ~ ' -- '
+          ~ grafana_backup_command ~ ' ' ~ (cron_wrapped_task_suffix | default('')))
+         if 'analytics_node' in group_names and cron_wrapped_task_prefix | default('') | length > 0
+         else grafana_backup_command }}
+    systemd_timer_state: "{{ grafana_backup_state }}"
+    systemd_timer_units:
+      - name: "{{ grafana_backup_unit_name }}"
+        type: service
+        scope: user
+        user: "{{ grafana_backup_user }}"
+        path: "{{ grafana_backup_systemd_unit_path }}"
+        manage_state: false
+        enabled: false
+        Unit:
+          Description: Snapshot grafana.db for backups
+        Service:
+          Type: oneshot
+          ExecStart: "{{ '/usr/bin/bash -c ' ~ (grafana_backup_monitored_command | to_json) | replace('%', '%%') }}"
+          WorkingDirectory: "{{ dest_path_full }}"
+          Environment:
+            - "HOME={{ grafana_backup_home }}"
+            - "PATH=/usr/local/bin:/usr/bin:/bin"
+          TimeoutStartSec: "{{ grafana_backup_timeout }}"
+          Nice: "5"
+          NoNewPrivileges: "yes"
+      - name: "{{ grafana_backup_unit_name }}"
+        type: timer
+        scope: user
+        user: "{{ grafana_backup_user }}"
+        path: "{{ grafana_backup_systemd_unit_path }}"
+        enabled: true
+        state: started
+        Unit:
+          Description: Schedule grafana.db snapshots
+        Timer:
+          Unit: "{{ grafana_backup_unit_name }}.service"
+          OnCalendar: "{{ grafana_backup_calendar }}"
+          RandomizedDelaySec: "{{ grafana_backup_randomized_delay }}"
+          Persistent: "true"
+        Install:
+          WantedBy: timers.target
+
+- name: Remove the Grafana backup and restore scripts
+  ansible.builtin.file:
+    path: "{{ dest_path_full }}/{{ grafana_backup_script }}"
+    state: absent
+  loop: [backup.sh, restore.sh]
+  loop_control:
+    loop_var: grafana_backup_script
+  when: grafana_backup_state == 'absent'

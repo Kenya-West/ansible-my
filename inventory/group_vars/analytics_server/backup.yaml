@@ -1,0 +1,23 @@
+---
+# Consistent snapshots of the analytics server's own state, shipped off-host by
+# autorestic. Producers:
+#   - install_analytics_server_grafana          -> <root>/grafana/grafana.db
+#   - install_analytics_server_victoriametrics  -> <root>/victoriametrics (vmbackup)
+# Prometheus is deliberately not backed up: it is a short buffer whose samples are
+# remote-written to VictoriaMetrics.
+analytics_server_backup_enabled: "{{ 'backup_restic_node' in group_names }}"
+analytics_server_backup_location_root_path: /etc/analytics_server/backup
+analytics_server_backup_calendar: "*-*-* 02:30:00"
+
+# Merged into the autorestic locations by install_backup_node_restic
+# (any variable named backup_restic_node_locations_from_group_*). Ships the dumps to
+# every remote this host has a repository key for.
+backup_restic_node_locations_from_group_analytics_server:
+  analytics_server:
+    from: "{{ analytics_server_backup_location_root_path }}"
+    to: >-
+      {{ backup_restic_node_remotes_additional | default({}) | list
+         | select('in', backup_restic_node_remotes_base | default({}) | list) | list }}
+    cron: "0 4 * * *"
+    options:
+      tobereplacedwith: complete_options

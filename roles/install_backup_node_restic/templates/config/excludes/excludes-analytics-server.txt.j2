@@ -1,0 +1,7 @@
+{% if 'analytics_server' in group_names and analytics_server is defined and analytics_server_backup_enabled | default(false) | bool %}
+# Live state of the analytics server. A copy taken while it runs can be torn;
+# consistent snapshots go to {{ analytics_server_backup_location_root_path }}
+# (autorestic location analytics_server).
+/home/{{ standard_user }}/{{ analytics_server.project.paths.victoriametrics }}/data
+/home/{{ standard_user }}/{{ analytics_server.project.paths.grafana }}/grafana_data/grafana.db*
+{% endif %}

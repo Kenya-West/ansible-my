@@ -1,0 +1,56 @@
+#!/usr/bin/env bash
+# Managed by Ansible (install_analytics_server_grafana, tasks/backup.yml).
+# Restores grafana.db from a snapshot.
+#
+#   restore.sh [-y] [path/to/grafana.db]
+#
+# Without a path it uses the latest local snapshot in {{ grafana_backup_dir }}.
+# For an older one, restore it from restic first (restore-specific.sh of the
+# autorestic project, location analytics_server) and pass its path.
+# The current database is kept next to it as grafana.db.before-restore-<time>.
+set -euo pipefail
+
+export COMPOSE_PROJECT_NAME={{ compose_project_name | quote }}
+project_dir={{ dest_path_full | quote }}
+data_dir={{ (dest_path_full ~ '/grafana_data') | quote }}
+default_src={{ (grafana_backup_dir ~ '/grafana.db') | quote }}
+service={{ grafana_backup_compose_service | quote }}
+image={{ grafana_backup_helper_image | quote }}
+
+assume_yes=false
+if [ "${1:-}" = "-y" ]; then
+  assume_yes=true
+  shift
+fi
+src="${1:-$default_src}"
+
+if [ ! -r "$src" ]; then
+  echo "Cannot read $src (run with sudo if it is not yours)." >&2
+  exit 1
+fi
+src_dir="$(cd "$(dirname "$src")" && pwd)"
+src_name="$(basename "$src")"
+
+if [ "$assume_yes" != true ]; then
+  read -r -p "Stop Grafana and replace its database with $src? [y/N] " answer
+  [ "$answer" = y ] || [ "$answer" = Y ] || { echo "Aborted."; exit 1; }
+fi
+
+cd "$project_dir"
+docker compose stop "$service"
+
+docker run --rm --network none \
+  -v "$src_dir:/restore:ro" \
+  -v "$data_dir:/data" \
+  "$image" sh -euc '
+    stamp="$(date +%Y%m%d%H%M%S)"
+    for f in grafana.db grafana.db-journal grafana.db-wal grafana.db-shm; do
+      if [ -e "/data/$f" ]; then mv "/data/$f" "/data/$f.before-restore-$stamp"; fi
+    done
+    cp "/restore/$1" /data/grafana.db
+    chown 472:472 /data/grafana.db
+    chmod 0640 /data/grafana.db
+  ' sh "$src_name"
+
+docker compose up -d "$service"
+echo "Grafana restored from $src."
