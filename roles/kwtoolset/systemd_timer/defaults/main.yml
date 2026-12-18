@@ -4,3 +4,6 @@ systemd_timer_units: []
 systemd_timer_state: present
 # Only removal is supported; this role never creates cron jobs.
 systemd_timer_legacy_cron_jobs: []
+# Written as X-Managed-By=<marker> into [Unit]; `mise run vps:units` lists
+# the units that carry it (configure_mise_units_marker must match).
+systemd_timer_marker: ansible-my

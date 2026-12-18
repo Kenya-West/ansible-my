@@ -39,6 +39,7 @@ systemd_unit_configs:
     Unit:
       Description: "Run {{ systemd_timer_name }} script"
       Documentation: "man:systemd.service(5)"
+      X-Managed-By: ansible-my
     Service:
       Type: oneshot
       ExecStart: "/usr/bin/bash {{ systemd_timer_script_path }}"
@@ -64,6 +65,7 @@ systemd_unit_configs:
     Unit:
       Description: "Timer for {{ systemd_timer_name }}"
       Documentation: "man:systemd.timer(5)"
+      X-Managed-By: ansible-my
     Timer:
       Unit: "{{ systemd_timer_name }}.service"
       OnCalendar: "*-*-01/3 03:00:00 Asia/Yakutsk"

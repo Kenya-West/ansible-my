@@ -35,6 +35,8 @@
           - pgdump_unit_configs[0].scope == 'user'
           - "'Requires' not in pgdump_unit_configs[0].Unit"
           - "'After' not in pgdump_unit_configs[0].Unit"
+          - pgdump_unit_configs[0].Unit['X-Managed-By'] == 'ansible-my'
+          - pgdump_unit_configs[1].Unit['X-Managed-By'] == 'ansible-my'
           - pgdump_unit_configs[1].Timer.Persistent == 'true'
           - pgdump_unit_configs[1].enabled
           - "'--target' in pgdump_unit_configs[0].Service.ExecStart"

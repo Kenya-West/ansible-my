@@ -5,6 +5,7 @@
 # {{ remna_node_egress_unit }}.timer and by networkd-dispatcher.
 [Unit]
 Description=Re-apply the Remnawave node egress through {{ remna_node_egress_interface }}
+X-Managed-By=ansible-my
 Documentation=file://{{ remna_node_egress_tool }}
 After=docker.service {{ remna_node_egress_unit }}.service
 

@@ -16,7 +16,7 @@
           'name': mongodump_unit_name, 'type': 'service', 'scope': 'user',
           'user': mongodump_backup_user, 'path': mongodump_systemd_unit_path,
           'manage_state': false, 'enabled': false,
-          'Unit': {'Description': 'MongoDB dump for ' ~ mongodump_target.id}
+          'Unit': {'Description': 'MongoDB dump for ' ~ mongodump_target.id, 'X-Managed-By': 'ansible-my'}
                   | combine({'After': mongodump_docker_unit, 'Requires': mongodump_docker_unit}
                             if mongodump_target.execution.driver == 'compose_exec' and mongodump_docker_unit | length > 0 else {}),
           'Service': {
@@ -35,7 +35,7 @@
           'name': mongodump_unit_name, 'type': 'timer', 'scope': 'user',
           'user': mongodump_backup_user, 'path': mongodump_systemd_unit_path,
           'enabled': true, 'state': 'started',
-          'Unit': {'Description': 'Schedule MongoDB dump for ' ~ mongodump_target.id},
+          'Unit': {'Description': 'Schedule MongoDB dump for ' ~ mongodump_target.id, 'X-Managed-By': 'ansible-my'},
           'Timer': {'Unit': mongodump_unit_name ~ '.service',
                     'OnCalendar': mongodump_target.get('schedule', {}).get('calendar', mongodump_backup_calendar),
                     'RandomizedDelaySec': mongodump_target.get('schedule', {}).get('randomized_delay', mongodump_backup_randomized_delay),

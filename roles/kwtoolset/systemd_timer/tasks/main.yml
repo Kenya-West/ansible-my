@@ -16,11 +16,15 @@
     loop_var: timer_user
   when: systemd_timer_state == 'present'
 
+- name: Mark units for discovery
+  ansible.builtin.include_tasks: mark-units.yml
+  when: systemd_timer_state == 'present'
+
 - name: Install services and enable timers without starting oneshot services
   ansible.builtin.include_role:
     name: 0x0I.systemd
   vars:
-    unit_config: "{{ systemd_timer_units }}"
+    unit_config: "{{ systemd_timer_marked_units }}"
     systemd_backup_files: false
   when: systemd_timer_state == 'present'
 

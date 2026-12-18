@@ -113,6 +113,17 @@
     - ansible.builtin.assert:
         that:
           - captured_states[-1] == 'absent'
+    - name: Mark the captured units like the real helper does
+      ansible.builtin.include_tasks: ../tasks/mark-units.yml
+      vars:
+        systemd_timer_units: "{{ captured_units[:12] }}"
+        systemd_timer_marker: ansible-my
+    - ansible.builtin.assert:
+        that:
+          - systemd_timer_marked_units | length == 12
+          - systemd_timer_marked_units | map(attribute='Unit') | map(attribute='X-Managed-By') | unique | list == ['ansible-my']
+          - systemd_timer_marked_units[0].Unit.Description == captured_units[0].Unit.Description
+          - "'X-Managed-By' not in captured_units[0].Unit"
     - name: Validate generated units with systemd's parser
       block:
         - ansible.builtin.tempfile:
@@ -147,7 +158,7 @@
               {% endfor %}
               {% endif %}
               {% endfor %}
-          loop: "{{ captured_units[:12] }}"
+          loop: "{{ systemd_timer_marked_units }}"
         - ansible.builtin.command:
             argv: "{{ ['systemd-analyze', 'verify'] + (captured_units[:12] | map(attribute='name') | zip(captured_units[:12] | map(attribute='type')) | map('join', '.') | map('regex_replace', '^', unit_directory.path ~ '/') | list) }}"
           register: unit_verify

@@ -1,0 +1,18 @@
+---
+# Adds X-Managed-By=<systemd_timer_marker> to [Unit] of every requested unit,
+# so `mise run vps:units` (roles/configure_mise) can find it on the host.
+# systemd ignores keys starting with X-. Dicts are rebuilt, not deep-copied.
+- name: Reset the marked unit list
+  ansible.builtin.set_fact:
+    systemd_timer_marked_units: []
+
+- name: Mark units as managed by this repository
+  ansible.builtin.set_fact:
+    systemd_timer_marked_units: >-
+      {{ systemd_timer_marked_units
+         + [timer_mark_unit | combine({'Unit': (timer_mark_unit.Unit | default({}))
+                                       | combine({'X-Managed-By': systemd_timer_marker})})] }}
+  loop: "{{ systemd_timer_units }}"
+  loop_control:
+    loop_var: timer_mark_unit
+    label: "{{ timer_mark_unit.name }}.{{ timer_mark_unit.type }}"

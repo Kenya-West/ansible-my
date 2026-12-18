@@ -27,6 +27,7 @@ ufw_docker_systemd_unit_configs:
     Unit:
       Description: Ufw docker automated
       Documentation: https://github.com/shinebayar-g/ufw-docker-automated
+      X-Managed-By: ansible-my
       After: network-online.target ufw.service docker.service containerd.service
       Wants: network-online.target
       Requires: ufw.service

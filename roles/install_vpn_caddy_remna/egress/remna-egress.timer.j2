@@ -4,6 +4,7 @@
 # recreating the container), and stops the container if it leaks.
 [Unit]
 Description=Re-apply the Remnawave node egress every {{ remna_node_egress_heal_interval }}
+X-Managed-By=ansible-my
 
 [Timer]
 OnBootSec=30s

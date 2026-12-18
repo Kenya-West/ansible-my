@@ -16,7 +16,7 @@
           'name': pgdump_unit_name, 'type': 'service', 'scope': 'user',
           'user': pgdump_backup_user, 'path': pgdump_systemd_unit_path,
           'manage_state': false, 'enabled': false,
-          'Unit': {'Description': 'PostgreSQL dump for ' ~ pgdump_target.id}
+          'Unit': {'Description': 'PostgreSQL dump for ' ~ pgdump_target.id, 'X-Managed-By': 'ansible-my'}
                   | combine({'After': pgdump_docker_unit, 'Requires': pgdump_docker_unit}
                             if pgdump_target.execution.driver == 'compose_exec' and pgdump_docker_unit | length > 0 else {}),
           'Service': {
@@ -35,7 +35,7 @@
           'name': pgdump_unit_name, 'type': 'timer', 'scope': 'user',
           'user': pgdump_backup_user, 'path': pgdump_systemd_unit_path,
           'enabled': true, 'state': 'started',
-          'Unit': {'Description': 'Schedule PostgreSQL dump for ' ~ pgdump_target.id},
+          'Unit': {'Description': 'Schedule PostgreSQL dump for ' ~ pgdump_target.id, 'X-Managed-By': 'ansible-my'},
           'Timer': {'Unit': pgdump_unit_name ~ '.service',
                     'OnCalendar': pgdump_target.get('schedule', {}).get('calendar', pgdump_backup_calendar),
                     'RandomizedDelaySec': pgdump_target.get('schedule', {}).get('randomized_delay', pgdump_backup_randomized_delay),

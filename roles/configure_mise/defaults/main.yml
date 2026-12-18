@@ -40,6 +40,9 @@ configure_mise_local_scripts:
   - name: logs
     description: Browse ~/logs with fzf and follow the chosen log in a pager
     src: logs.sh.j2
+  - name: units
+    description: Pick a systemd unit of this repository and show, follow, run or toggle it
+    src: units.sh.j2
 
 # vps:logs settings. LOGS_DIR and LOGS_PAGER override them at run time.
 configure_mise_logs_dir: "{{ configure_mise_home }}/logs"
@@ -51,6 +54,10 @@ configure_mise_logs_rotated_regex: >-
 configure_mise_logs_tail_lines: 200
 # Pager order when LOGS_PAGER / -p is not given; the first one installed wins
 configure_mise_logs_pagers: [moor, bat, less]
+
+# vps:units lists the unit files carrying X-Managed-By=<marker>; roles write it
+# (kwtoolset/systemd_timer: systemd_timer_marker)
+configure_mise_units_marker: ansible-my
 
 # Remove task directories in the namespace that are not listed above
 configure_mise_prune: true

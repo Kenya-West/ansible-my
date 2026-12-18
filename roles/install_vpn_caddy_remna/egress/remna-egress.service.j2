@@ -6,6 +6,7 @@
 # {{ remna_node_egress_unit }}-heal.service, after Docker, does the rest.
 [Unit]
 Description=Remnawave node egress through {{ remna_node_egress_interface }}
+X-Managed-By=ansible-my
 Documentation=file://{{ remna_node_egress_tool }}
 Wants=network-online.target
 After=network-online.target
