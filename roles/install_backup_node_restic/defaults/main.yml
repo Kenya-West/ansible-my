@@ -36,6 +36,8 @@ restic_excludes_list_files:
   - excludes-dev-code.txt
   - excludes-home-dirs.txt
   - excludes-root.txt
+  # Empty except on analytics_server hosts
+  - excludes-analytics-server.txt
 
 restic_node_timer_jobs:
   - name: "{{ restic_node_backup_unit_name }}"

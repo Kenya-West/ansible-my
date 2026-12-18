@@ -1,38 +1,48 @@
-Role Name
-=========
+# install_analytics_server_grafana
 
-A brief description of the role goes here.
+Deploys Grafana (Docker Compose, behind Caddy) to `analytics_server` hosts, into
+`/home/<standard_user>/analytics-server/grafana`. All of Grafana's state (users,
+dashboards, alert rules, datasources) is the SQLite file `grafana_data/grafana.db`.
 
-Requirements
-------------
+## Backups
 
-Any pre-requisites that may not be covered by Ansible itself or the role should be mentioned here. For instance, if the role uses the EC2 module, it may be a good idea to mention in this section that the boto package is required.
+`tasks/backup.yml` (tag `backup`; it also runs on untagged and `update_config_hard`
+runs) is installed when `analytics_server_backup_enabled`. That is set in
+`inventory/group_vars/analytics_server/backup.yaml` and is true when the host is in
+`backup_restic_node`. Otherwise the timer and scripts are removed, and so are they
+with `role_state: absent`. Backup data is never deleted.
 
-Role Variables
---------------
+- User timer `analytics-grafana-backup` (`*-*-* 02:30:00` + up to 10 min) runs
+  `backup.sh`. On `analytics_node` hosts it is wrapped in `monitor-cronjob.sh`
+  (job `grafana_backup`), like the other timers.
+- `backup.sh` copies the live database with SQLite's online-backup API, inside a
+  throwaway `python:3-alpine` container. It runs `PRAGMA integrity_check` on the copy
+  and replaces `/etc/analytics_server/backup/grafana/grafana.db` only when the check
+  passes.
+- Autorestic ships `/etc/analytics_server/backup` (location `analytics_server`, daily
+  at 04:00). The live `grafana.db*` is excluded from `home_user`.
 
-A description of the settable variables for this role should go here, including any variables that are in defaults/main.yml, vars/main.yml, and any variables that can/should be set via parameters to the role. Any variables that are read from other roles and/or the global scope (ie. hostvars, group vars, etc.) should be mentioned here as well.
+```bash
+systemctl --user start analytics-grafana-backup   # run now
+journalctl --user -u analytics-grafana-backup
+```
 
-Dependencies
-------------
+### Restore
 
-A list of other roles hosted on Galaxy should go here, plus any details in regards to parameters that may need to be set for other roles, or variables that are used from other roles.
+```bash
+cd ~/analytics-server/grafana
+./restore.sh                      # latest local snapshot, asks first
+./restore.sh -y /path/grafana.db  # a snapshot restored from restic
+```
 
-Example Playbook
-----------------
+It stops Grafana, keeps the current database as
+`grafana.db.before-restore-<time>`, puts the snapshot in place (owner 472) and starts
+Grafana. For an older snapshot, restore the `analytics_server` location with the
+autorestic project's `restore-specific.sh` first.
 
-Including an example of how to use your role (for instance, with variables passed in as parameters) is always nice for users too:
-
-    - hosts: servers
-      roles:
-         - { role: username.rolename, x: 42 }
-
-License
--------
-
-BSD
-
-Author Information
-------------------
-
-An optional section for the role authors to include contact information, or a website (HTML is not allowed).
+| Variable | Default |
+| --- | --- |
+| `grafana_backup_dir` | `<analytics_server_backup_location_root_path>/grafana` |
+| `grafana_backup_calendar` | `analytics_server_backup_calendar` |
+| `grafana_backup_helper_image` | `python:3-alpine` |
+| `grafana_backup_timeout` | `30min` |

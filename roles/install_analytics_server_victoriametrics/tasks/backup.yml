@@ -1,0 +1,102 @@
+---
+# Consistent VictoriaMetrics snapshot copied by vmbackup into
+# {{ victoriametrics_backup_dir }}, shipped by the autorestic location analytics_server.
+# Installed when analytics_server_backup_enabled (host in backup_restic_node);
+# removed otherwise or with role_state: absent. Backup data is never removed here.
+- name: Decide whether the VictoriaMetrics backup is installed
+  ansible.builtin.set_fact:
+    victoriametrics_backup_state: >-
+      {{ 'present' if (analytics_server_backup_enabled | bool
+                       and (role_state | default('present')) == 'present') else 'absent' }}
+
+- name: Create the VictoriaMetrics backup directory
+  become: true
+  become_user: root
+  ansible.builtin.file:
+    path: "{{ victoriametrics_backup_dir }}"
+    state: directory
+    owner: "{{ victoriametrics_backup_user }}"
+    mode: "0700"
+  when: victoriametrics_backup_state == 'present'
+
+# vmbackup reads its flags from the environment (-envflag.enable), so the
+# credentials never appear on a command line.
+- name: Write the vmbackup environment file
+  ansible.builtin.copy:
+    dest: "{{ victoriametrics_backup_env_file }}"
+    mode: "0600"
+    content: |
+      # Managed by Ansible (install_analytics_server_victoriametrics, tasks/backup.yml)
+      snapshot_createURL=http://{{ victoriametrics_server_httpauth_username | urlencode | replace('/', '%2F') }}:{{ victoriametrics_server_httpauth_password | urlencode | replace('/', '%2F') }}@{{ victoriametrics_backup_container }}:8428/snapshot/create
+  no_log: true
+  when: victoriametrics_backup_state == 'present'
+
+- name: Install the VictoriaMetrics backup and restore scripts
+  ansible.builtin.template:
+    src: "{{ role_path }}/backup/{{ victoriametrics_backup_script }}.j2"
+    dest: "{{ dest_path_full }}/{{ victoriametrics_backup_script }}"
+    mode: "0750"
+  loop: [backup.sh, restore.sh]
+  loop_control:
+    loop_var: victoriametrics_backup_script
+  when: victoriametrics_backup_state == 'present'
+
+- name: Reconcile the VictoriaMetrics backup service and timer
+  ansible.builtin.include_role:
+    name: kwtoolset/systemd_timer
+  vars:
+    victoriametrics_backup_command: "{{ (dest_path_full ~ '/backup.sh') | quote }}"
+    victoriametrics_backup_monitored_command: >-
+      {{ (cron_wrapped_task_prefix ~ ' --job-name ' ~ victoriametrics_backup_monitor_name ~ ' -- '
+          ~ victoriametrics_backup_command ~ ' ' ~ (cron_wrapped_task_suffix | default('')))
+         if 'analytics_node' in group_names and cron_wrapped_task_prefix | default('') | length > 0
+         else victoriametrics_backup_command }}
+    systemd_timer_state: "{{ victoriametrics_backup_state }}"
+    systemd_timer_units:
+      - name: "{{ victoriametrics_backup_unit_name }}"
+        type: service
+        scope: user
+        user: "{{ victoriametrics_backup_user }}"
+        path: "{{ victoriametrics_backup_systemd_unit_path }}"
+        manage_state: false
+        enabled: false
+        Unit:
+          Description: Back up VictoriaMetrics with vmbackup
+        Service:
+          Type: oneshot
+          ExecStart: "{{ '/usr/bin/bash -c ' ~ (victoriametrics_backup_monitored_command | to_json) | replace('%', '%%') }}"
+          WorkingDirectory: "{{ dest_path_full }}"
+          Environment:
+            - "HOME={{ victoriametrics_backup_home }}"
+            - "PATH=/usr/local/bin:/usr/bin:/bin"
+          TimeoutStartSec: "{{ victoriametrics_backup_timeout }}"
+          Nice: "5"
+          NoNewPrivileges: "yes"
+      - name: "{{ victoriametrics_backup_unit_name }}"
+        type: timer
+        scope: user
+        user: "{{ victoriametrics_backup_user }}"
+        path: "{{ victoriametrics_backup_systemd_unit_path }}"
+        enabled: true
+        state: started
+        Unit:
+          Description: Schedule VictoriaMetrics backups
+        Timer:
+          Unit: "{{ victoriametrics_backup_unit_name }}.service"
+          OnCalendar: "{{ victoriametrics_backup_calendar }}"
+          RandomizedDelaySec: "{{ victoriametrics_backup_randomized_delay }}"
+          Persistent: "true"
+        Install:
+          WantedBy: timers.target
+
+- name: Remove the VictoriaMetrics backup scripts and environment file
+  ansible.builtin.file:
+    path: "{{ victoriametrics_backup_file }}"
+    state: absent
+  loop:
+    - "{{ dest_path_full }}/backup.sh"
+    - "{{ dest_path_full }}/restore.sh"
+    - "{{ victoriametrics_backup_env_file }}"
+  loop_control:
+    loop_var: victoriametrics_backup_file
+  when: victoriametrics_backup_state == 'absent'

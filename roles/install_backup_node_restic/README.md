@@ -43,3 +43,14 @@ with `role_state: present` or `absent`.
 sudo systemctl list-timers 'autorestic-*'
 sudo journalctl -u autorestic-backup.service
 ```
+
+## Locations from inventory groups
+
+Besides `backup_restic_node_locations_base` (all hosts) and
+`backup_restic_node_locations_additional` (host_vars), any variable named
+`backup_restic_node_locations_from_group_<group>` is merged into the locations, so a
+group's tracked group_vars can add a location to every member host. Host locations
+win on conflict. Example: `inventory/group_vars/analytics_server/backup.yaml` adds
+`analytics_server` (Grafana and VictoriaMetrics snapshots), and
+`excludes-analytics-server.txt` keeps the live copies of that state out of
+`home_user`.

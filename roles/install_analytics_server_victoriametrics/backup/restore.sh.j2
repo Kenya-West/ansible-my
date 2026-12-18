@@ -1,0 +1,55 @@
+#!/usr/bin/env bash
+# Managed by Ansible (install_analytics_server_victoriametrics, tasks/backup.yml).
+# Restores VictoriaMetrics' data with vmrestore. Data that is not in the backup is
+# deleted from the data directory.
+#
+#   restore.sh [-y] [backup_dir]
+#
+# Without a directory it uses the latest local backup in {{ victoriametrics_backup_dir }}.
+# For an older one, restore it from restic first (restore-specific.sh of the
+# autorestic project, location analytics_server) and pass its victoriametrics directory.
+set -euo pipefail
+
+export COMPOSE_PROJECT_NAME={{ compose_project_name | quote }}
+project_dir={{ dest_path_full | quote }}
+container={{ victoriametrics_backup_container | quote }}
+service={{ victoriametrics_backup_compose_service | quote }}
+data_dir={{ (dest_path_full ~ '/data') | quote }}
+default_src={{ victoriametrics_backup_dir | quote }}
+tag={{ victoriametrics_backup_vmutils_tag | quote }}
+
+assume_yes=false
+if [ "${1:-}" = "-y" ]; then
+  assume_yes=true
+  shift
+fi
+src="${1:-$default_src}"
+src="$(cd "$src" && pwd)"
+
+# Read the version while VictoriaMetrics still runs.
+if [ -z "$tag" ]; then
+  tag="$(docker exec "$container" /victoria-metrics-prod -version 2>&1 \
+    | grep -oE 'v[0-9]+\.[0-9]+\.[0-9]+' | head -n 1 || true)"
+fi
+if [ -z "$tag" ]; then
+  echo "Cannot tell the VictoriaMetrics version; pass it as victoriametrics_backup_vmutils_tag or edit tag= here." >&2
+  exit 1
+fi
+
+if [ "$assume_yes" != true ]; then
+  read -r -p "Stop VictoriaMetrics and replace its data with the backup in $src? [y/N] " answer
+  [ "$answer" = y ] || [ "$answer" = Y ] || { echo "Aborted."; exit 1; }
+fi
+
+cd "$project_dir"
+docker compose stop "$service"
+
+docker run --rm --network none \
+  -v "$src:/backup:ro" \
+  -v "$data_dir:/storage" \
+  "victoriametrics/vmrestore:$tag" \
+  -src=fs:///backup \
+  -storageDataPath=/storage
+
+docker compose up -d "$service"
+echo "VictoriaMetrics restored from $src ($tag)."

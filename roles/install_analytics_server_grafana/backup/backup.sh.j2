@@ -1,0 +1,55 @@
+#!/usr/bin/env bash
+# Managed by Ansible (install_analytics_server_grafana, tasks/backup.yml).
+# Writes a consistent copy of grafana.db with SQLite's online-backup API, checks it
+# and replaces the previous copy only when the check passes. Autorestic ships the
+# dump directory (location analytics_server).
+set -euo pipefail
+
+container={{ grafana_backup_container | quote }}
+data_dir={{ (dest_path_full ~ '/grafana_data') | quote }}
+dump_dir={{ grafana_backup_dir | quote }}
+image={{ grafana_backup_helper_image | quote }}
+
+if ! docker container inspect "$container" >/dev/null 2>&1; then
+  echo "Container $container does not exist; nothing to back up." >&2
+  exit 0
+fi
+if [ ! -f "$data_dir/grafana.db" ]; then
+  echo "$data_dir/grafana.db does not exist." >&2
+  exit 1
+fi
+
+# Runs as root to read Grafana's files (uid 472); the copy is handed to the caller.
+docker run --rm -i --network none \
+  -e "OWNER_UID=$(id -u)" -e "OWNER_GID=$(id -g)" \
+  -v "$data_dir:/src" \
+  -v "$dump_dir:/dst" \
+  "$image" python - <<'PY'
+import os
+import sqlite3
+import sys
+
+src_path = "/src/grafana.db"
+tmp_path = "/dst/grafana.db.tmp"
+dst_path = "/dst/grafana.db"
+
+if os.path.exists(tmp_path):
+    os.remove(tmp_path)
+
+# Read-only: this process never writes to Grafana's database or its journal.
+src = sqlite3.connect("file:" + src_path + "?mode=ro", uri=True, timeout=60)
+out = sqlite3.connect(tmp_path)
+src.backup(out)
+src.close()
+result = out.execute("PRAGMA integrity_check").fetchone()[0]
+out.close()
+
+if result != "ok":
+    os.remove(tmp_path)
+    sys.exit("integrity_check of the copy failed: " + result)
+
+os.chown(tmp_path, int(os.environ["OWNER_UID"]), int(os.environ["OWNER_GID"]))
+os.chmod(tmp_path, 0o600)
+os.replace(tmp_path, dst_path)
+print("grafana.db snapshot written: %d bytes" % os.path.getsize(dst_path))
+PY

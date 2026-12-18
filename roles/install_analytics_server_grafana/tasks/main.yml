@@ -145,3 +145,14 @@
   when:
     - grafana_external_port is defined
     - grafana_external_port | string | length > 0
+
+- name: Backup timer and scripts
+  ansible.builtin.include_tasks:
+    file: backup.yml
+    apply:
+      tags:
+        - backup
+        - update_config_hard
+  tags:
+    - backup
+    - update_config_hard
