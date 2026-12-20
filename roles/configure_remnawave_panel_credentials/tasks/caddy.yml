@@ -2,10 +2,10 @@
 # The caddy-security portal in front of the panel (go-authcrunch 1.0.x).
 #
 # Its admin is created from AUTHP_ADMIN_* only while users.json has no
-# authp/admin user, so a later password change in host_vars is applied here,
-# in users.json. API keys and authenticators can otherwise only be added in the
-# portal UI (behind MFA): they are written to users.json as the portal stores
-# them.
+# authp/admin user, so a later username, password or email change in
+# host_vars is applied here, in users.json. API keys and authenticators can
+# otherwise only be added in the portal UI (behind MFA): they are written to
+# users.json as the portal stores them.
 # - API key: 72 alphanumeric characters; the first 24 are its `prefix`, the
 #   bcrypt hash of the whole key its `payload`.
 # - TOTP authenticator: a 64-92 character alphanumeric secret whose raw bytes
@@ -43,6 +43,31 @@
   ansible.builtin.set_fact:
     _crpc_caddy_admin: "{{ _crpc_users.content | b64decode | crpc_caddy_admin }}"
   no_log: true
+
+# Set in host_vars but not in the portal (the portal was recreated): added
+# again as they are, so the services that hold them keep working.
+- name: Find the caddy API keys the portal lacks
+  ansible.builtin.set_fact:
+    _crpc_caddy_readd: >-
+      {%- set out = [] -%}
+      {%- if crpc_sync_stale | bool -%}
+      {%-   set pending = _crpc_pending | selectattr('kind', 'eq', 'caddy_key') | map(attribute='label') | list -%}
+      {%-   set items = crpc_catalog_all | rejectattr('var', 'in', crpc_skip_vars) | list
+                        | crpc_set_items(hostvars[inventory_hostname], ['caddy_key']) -%}
+      {%-   for item in _crpc_users.content | b64decode | crpc_caddy_absent_keys(items)
+              if item.label not in pending -%}
+      {%-     set _ = out.append({'label': item.label, 'comment': item.comment, 'key': item.current}) -%}
+      {%-   endfor -%}
+      {%- endif -%}
+      {{ out }}
+  no_log: true
+
+- name: Show the caddy API keys the portal lacks
+  ansible.builtin.debug:
+    msg: >-
+      {{ ('Added to the portal again as they are: ' ~ (_crpc_caddy_readd | map(attribute='label') | join(', ')))
+         if _crpc_caddy_readd else 'The portal holds every caddy API key of host_vars' }}
+  changed_when: _crpc_caddy_readd | length > 0
 
 - name: Generate the missing caddy API keys
   ansible.builtin.set_fact:
@@ -82,8 +107,9 @@
       {{ _crpc_users.content | b64decode
          | crpc_caddy_update(vpn_server_remnawave_custom_login_route_user,
                              vpn_server_remnawave_custom_login_route_password,
-                             _crpc_caddy_keys,
-                             (_crpc_mfa | default({})).secret | default(none)) }}
+                             _crpc_caddy_keys + _crpc_caddy_readd,
+                             (_crpc_mfa | default({})).secret | default(none),
+                             vpn_server_remnawave_custom_login_route_email | default(none)) }}
   no_log: true
 
 - name: Show the portal changes
@@ -129,14 +155,14 @@
       retries: "{{ crpc_caddy_wait_retries }}"
       delay: "{{ crpc_caddy_wait_delay }}"
 
-- name: Check the new API keys through the public panel address
+- name: Check the new and re-added API keys through the public panel address
   ansible.builtin.uri:
     url: "https://{{ crpc_panel_domain }}/api/auth/status"
     headers:
       X-Api-Key: "{{ item.key }}"
     follow_redirects: none
     status_code: [200]
-  loop: "{{ _crpc_caddy_keys }}"
+  loop: "{{ _crpc_caddy_keys + _crpc_caddy_readd }}"
   loop_control:
     label: "{{ item.label }}"
   register: _crpc_key_check

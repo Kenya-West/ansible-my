@@ -2,6 +2,10 @@
 """Filters of configure_remnawave_panel_credentials.
 
 - crpc_pending: which entries of the secret catalog still need a value;
+- crpc_set_items / crpc_consumer_catalog: the values that are set, and the
+  catalog entries of the services listed in vpn_server_remnawave_api_consumers;
+- crpc_stale_panel_tokens / crpc_node_secret_stale / crpc_caddy_absent_keys:
+  set values the live panel or portal no longer knows;
 - crpc_fill_files: write values into the host_vars files that define them,
   in place, so comments and layout stay as they are;
 - crpc_runtime_vars: the same values as variables for the rest of the run;
@@ -84,7 +88,61 @@ def _plain(value):
 # Catalog
 # --------------------------------------------------------------------------
 
-def crpc_pending(catalog, values, kinds=None, renew_kinds=None):
+def _catalog_items(catalog, values, kinds=None, caller='crpc_pending'):
+    """Every value the catalog describes, set or not, as (item, current).
+
+    See crpc_pending for the item keys; `renew` is left to the caller.
+    """
+    if not isinstance(catalog, list):
+        raise AnsibleFilterError('%s: catalog must be a list' % caller)
+    if values is None:
+        values = {}
+    wanted = set(kinds) if kinds else set(KINDS)
+    for number, entry in enumerate(catalog):
+        kind = entry.get('kind')
+        if kind not in KINDS:
+            raise AnsibleFilterError('%s: entry %s has unknown kind %r' % (caller, entry.get('var'), kind))
+        if kind not in wanted:
+            continue
+        var = entry['var']
+        current = values[var] if var in values else None
+        base = {
+            'kind': kind,
+            'var': var,
+            'value': entry.get('value'),
+            'file': entry.get('file'),
+        }
+        generate = _plain(entry.get('generate') or {})
+        if not entry.get('key'):
+            yield (dict(base, path=[var], label=var, id='%d' % number,
+                        name=entry.get('name'), comment=entry.get('comment'),
+                        generate=dict(generate, name='%d' % number)), current)
+            continue
+        # One value per item of a list variable.
+        if current is None or current == '':
+            continue
+        if not isinstance(current, list):
+            raise AnsibleFilterError('%s: %s must be a list for key %s' % (caller, var, entry['key']))
+        for index, list_item in enumerate(current):
+            if not isinstance(list_item, dict):
+                continue
+            requires = entry.get('requires')
+            if requires and _missing(list_item.get(requires)):
+                continue
+            label = str(list_item.get('name') or index)
+            fmt = {'label': label, 'index': index}
+            yield (dict(
+                base,
+                path=[var, index, entry['key']],
+                label='%s[%s].%s' % (var, label, entry['key']),
+                id='%d_%d' % (number, index),
+                generate=dict(generate, name='%d_%d' % (number, index)),
+                name=(entry.get('name') or '').format(**fmt)[:30] or None,
+                comment=(entry.get('comment') or '').format(**fmt) or None,
+            ), list_item.get(entry['key']))
+
+
+def crpc_pending(catalog, values, kinds=None, renew_kinds=None, stale=None):
     """The catalog entries whose variable is empty, null or a placeholder.
 
     catalog: list of entries, see defaults/main.yml.
@@ -94,67 +152,143 @@ def crpc_pending(catalog, values, kinds=None, renew_kinds=None):
     kinds:   only these kinds (all by default).
     renew_kinds: kinds whose values are replaced even when they are set
              (after the panel database was wiped, its tokens are void).
+    stale:   labels of set values the live panel no longer accepts (see
+             crpc_stale_panel_tokens): replaced like renewed ones.
 
     Returns flat items: {id, path, kind, label, var, generate, value, name,
-    comment}. `generate` is the entry's generator options with `name` set to
-    the item id, ready for setup/common's generate_passwords.yml. `path` is [var] or [var, index, key]; `name` and `comment` have
-    {label} replaced by the list item's `name` (its index when it has none).
+    comment, renew}. `generate` is the entry's generator options with `name`
+    set to the item id, ready for setup/common's generate_passwords.yml.
+    `path` is [var] or [var, index, key]; `name` and `comment` have {label}
+    replaced by the list item's `name` (its index when it has none). `renew`
+    is true when a set value is replaced.
     """
-    if not isinstance(catalog, list):
-        raise AnsibleFilterError('crpc_pending: catalog must be a list')
-    if values is None:
-        values = {}
-    wanted = set(kinds) if kinds else set(KINDS)
     renew = set(renew_kinds or []) - set(NOT_RENEWABLE)
+    stale = set(stale or [])
     pending = []
-    for number, entry in enumerate(catalog):
-        kind = entry.get('kind')
-        if kind not in KINDS:
-            raise AnsibleFilterError('crpc_pending: entry %s has unknown kind %r' % (entry.get('var'), kind))
-        if kind not in wanted:
-            continue
-        var = entry['var']
-        current = values[var] if var in values else None
-        base = {
-            'kind': kind,
-            'var': var,
-            'value': entry.get('value'),
-            'renew': kind in renew,
-            'file': entry.get('file'),
-        }
-        generate = _plain(entry.get('generate') or {})
-        if not entry.get('key'):
-            if kind in renew or _missing(current):
-                item = dict(base, path=[var], label=var, id='%d' % number,
-                            name=entry.get('name'), comment=entry.get('comment'),
-                            generate=dict(generate, name='%d' % number))
-                pending.append(item)
-            continue
-        # One value per item of a list variable.
-        if current is None or current == '':
-            continue
-        if not isinstance(current, list):
-            raise AnsibleFilterError('crpc_pending: %s must be a list for key %s' % (var, entry['key']))
-        for index, list_item in enumerate(current):
-            if not isinstance(list_item, dict):
-                continue
-            requires = entry.get('requires')
-            if requires and _missing(list_item.get(requires)):
-                continue
-            if kind not in renew and not _missing(list_item.get(entry['key'])):
-                continue
-            label = str(list_item.get('name') or index)
-            fmt = {'label': label, 'index': index}
-            pending.append(dict(
-                base,
-                path=[var, index, entry['key']],
-                label='%s[%s].%s' % (var, label, entry['key']),
-                id='%d_%d' % (number, index),
-                generate=dict(generate, name='%d_%d' % (number, index)),
-                name=(entry.get('name') or '').format(**fmt)[:30] or None,
-                comment=(entry.get('comment') or '').format(**fmt) or None,
-            ))
+    for item, current in _catalog_items(catalog, values, kinds):
+        replace = item['kind'] in renew or (item['label'] in stale and item['kind'] not in NOT_RENEWABLE)
+        if replace or _missing(current):
+            pending.append(dict(item, renew=replace and not _missing(current) or item['kind'] in renew))
     return pending
+
+
+def crpc_set_items(catalog, values, kinds=None):
+    """The catalog values that are set, with their value as `current`.
+
+    The values are secrets: use it with no_log.
+    """
+    return [dict(item, current=_plain(current))
+            for item, current in _catalog_items(catalog, values, kinds, 'crpc_set_items')
+            if not _missing(current)]
+
+
+def crpc_consumer_catalog(consumers):
+    """Catalog entries of the services that use the panel, out of a list.
+
+    consumers: vpn_server_remnawave_api_consumers, one entry per service:
+      name        the panel token name and the caddy key comment
+                  (`ansible:<name>`); for a list, `<name>-<item name>`
+      settings    optional: a list variable, one item per instance (bots);
+                  then panel_token, caddy_key and generated name keys of each
+                  item, otherwise variables
+      requires    with settings: only items whose `requires` key is set
+      panel_token the Remnawave API token of the service
+      caddy_key   the caddy-security API key (X-Api-Key) of the service
+      generated   {var or key: generator options}: secrets Ansible makes for
+                  the service (see roles/setup/common generate_passwords.yml)
+      file        without settings: where its variables are added when no
+                  host_vars file defines them
+
+    Returns entries in the format of crpc_catalog.
+    """
+    if consumers is None:
+        return []
+    if not isinstance(consumers, list):
+        raise AnsibleFilterError('crpc_consumer_catalog: the consumers must be a list')
+    entries = []
+    seen = set()
+    for consumer in _plain(consumers):
+        if not isinstance(consumer, dict) or not consumer.get('name'):
+            raise AnsibleFilterError('crpc_consumer_catalog: every consumer needs a name: %r' % (consumer,))
+        name = str(consumer['name'])
+        if name in seen:
+            raise AnsibleFilterError('crpc_consumer_catalog: consumer %s is listed twice' % name)
+        seen.add(name)
+        settings = consumer.get('settings')
+        unknown = set(consumer) - set(['name', 'settings', 'requires', 'panel_token', 'caddy_key',
+                                       'generated', 'file', 'description'])
+        if unknown:
+            raise AnsibleFilterError('crpc_consumer_catalog: consumer %s has unknown keys: %s'
+                                     % (name, ', '.join(sorted(unknown))))
+        if consumer.get('requires') and not settings:
+            raise AnsibleFilterError('crpc_consumer_catalog: consumer %s: requires needs settings' % name)
+        label = name + '-{label}' if settings else name
+
+        def entry(target, kind, **extra):
+            out = dict(extra, kind=kind)
+            if settings:
+                out.update(var=str(settings), key=str(target))
+                if consumer.get('requires'):
+                    out['requires'] = str(consumer['requires'])
+            else:
+                out['var'] = str(target)
+                if consumer.get('file'):
+                    out['file'] = str(consumer['file'])
+            return out
+
+        for target, options in (consumer.get('generated') or {}).items():
+            entries.append(entry(target, 'generated', generate=options or {}))
+        if consumer.get('panel_token'):
+            entries.append(entry(consumer['panel_token'], 'panel_token', name=label))
+        if consumer.get('caddy_key'):
+            entries.append(entry(consumer['caddy_key'], 'caddy_key', comment='ansible:' + label))
+    return entries
+
+
+def crpc_token_uuid(token):
+    """The `uuid` claim of a Remnawave API token (a JWT); '' when unreadable."""
+    try:
+        payload = str(token).split('.')[1]
+        claims = json.loads(base64.urlsafe_b64decode(payload + '=' * (-len(payload) % 4)))
+        return str(claims.get('uuid') or '')
+    except (IndexError, ValueError, TypeError, AttributeError):
+        return ''
+
+
+def crpc_stale_panel_tokens(items, panel_tokens):
+    """Labels of the panel_token items whose token the panel no longer has.
+
+    items:        crpc_set_items(..., ['panel_token']).
+    panel_tokens: the tokens the panel lists (GET /api/tokens: response.tokens).
+    A token is known by the `uuid` claim it carries.
+    """
+    known = set(str(t.get('uuid')) for t in _plain(panel_tokens) or [] if isinstance(t, dict))
+    return [i['label'] for i in items or []
+            if i.get('kind') == 'panel_token' and crpc_token_uuid(i.get('current')) not in known]
+
+
+def _secret_key_doc(value):
+    try:
+        doc = json.loads(base64.b64decode(str(value)))
+    except (ValueError, TypeError):
+        return None
+    return doc if isinstance(doc, dict) else None
+
+
+def crpc_node_secret_stale(current, panel):
+    """Whether a node SECRET_KEY no longer belongs to the panel.
+
+    current: vpn_server_remnawave_node_secret_key.
+    panel:   the one the panel gives now (GET /api/keygen: response.secretKey).
+    Each call gives a new node certificate, so only what identifies the panel
+    is compared: its CA certificate and the public key of its JWTs.
+    """
+    have, want = _secret_key_doc(current), _secret_key_doc(panel)
+    if want is None:
+        raise AnsibleFilterError('crpc_node_secret_stale: the panel gave no readable SECRET_KEY')
+    if have is None:
+        return True
+    return any(have.get(k) != want.get(k) for k in ('caCertPem', 'jwtPublicKey'))
 
 
 def crpc_runtime_vars(items):
@@ -409,12 +543,40 @@ def crpc_caddy_admin(doc, password=None):
         'exists': True,
         'username': admin.get('username'),
         'password_ok': ok,
+        'email': (admin.get('email_address') or {}).get('address'),
         'comments': [k.get('comment') for k in admin.get('api_keys') or []],
         'totp_secrets': _totp_secrets(admin),
     }
 
 
-def crpc_caddy_update(doc, username=None, password=None, keys=None, mfa_secret=None):
+def crpc_caddy_absent_keys(doc, items):
+    """The caddy_key items whose key the portal admin does not hold.
+
+    doc:   users.json.
+    items: crpc_set_items(..., ['caddy_key']), with the key as `current`.
+    Such keys are added again as they are, so their consumers keep working.
+    """
+    data = _load_doc(doc)
+    admins = [u for u in data.get('users') or [] if _is_admin(u)]
+    held = [k for k in (admins[0].get('api_keys') or [] if admins else [])
+            if not k.get('disabled') and not k.get('expired')]
+    absent = []
+    for item in items or []:
+        if item.get('kind') != 'caddy_key':
+            continue
+        secret = str(item.get('current') or '')
+        candidates = [k for k in held if k.get('prefix') == secret[:24]] or held
+        if not any(crpc_bcrypt_verify(k.get('payload'), secret) for k in candidates):
+            absent.append(item)
+    return absent
+
+
+def _email_record(address):
+    address = str(address)
+    return {'address': address, 'domain': address.rpartition('@')[2]}
+
+
+def crpc_caddy_update(doc, username=None, password=None, keys=None, mfa_secret=None, email=None):
     """users.json with the admin's username, password and API keys updated.
 
     username: set the admin's username when it differs.
@@ -425,6 +587,8 @@ def crpc_caddy_update(doc, username=None, password=None, keys=None, mfa_secret=N
     mfa_secret: make sure the admin has a TOTP authenticator with this
               secret; when it has none, one is added with the comment
               `ansible` (replacing an older `ansible` one). Others stay.
+    email:    set the admin's email address when it differs (AUTHP_ADMIN_EMAIL
+              seeds it only while there is no admin).
 
     Returns {changed, doc: JSON text, reasons}.
     """
@@ -440,6 +604,14 @@ def crpc_caddy_update(doc, username=None, password=None, keys=None, mfa_secret=N
     if username and admin.get('username') != username:
         admin['username'] = username
         reasons.append('admin username')
+
+    if email and not PLACEHOLDER_RE.match(str(email)) and (admin.get('email_address') or {}).get('address') != str(email):
+        if '@' not in str(email):
+            raise AnsibleFilterError('crpc_caddy_update: %r is not an email address' % str(email))
+        record = _email_record(email)
+        admin['email_address'] = dict(record)
+        admin['email_addresses'] = [dict(record)]
+        reasons.append('admin email')
 
     if password is not None and not crpc_caddy_admin(data, password)['password_ok']:
         records = admin.get('passwords') or []
@@ -462,7 +634,10 @@ def crpc_caddy_update(doc, username=None, password=None, keys=None, mfa_secret=N
     if keys:
         comments = set(k['comment'] for k in keys)
         kept = [k for k in admin.get('api_keys') or [] if k.get('comment') not in comments]
-        prefixes = set(k.get('prefix') for u in users for k in u.get('api_keys') or [])
+        # The keys that stay: the admin's replaced ones may carry a re-added key.
+        prefixes = set(k.get('prefix') for k in kept)
+        prefixes.update(k.get('prefix') for i, u in enumerate(users) if i != index
+                        for k in u.get('api_keys') or [])
         for key in keys:
             secret = str(key['key'])
             if not re.match(r'^[A-Za-z0-9]{72,}$', secret):
@@ -710,6 +885,12 @@ class FilterModule(object):
     def filters(self):
         return {
             'crpc_pending': crpc_pending,
+            'crpc_set_items': crpc_set_items,
+            'crpc_consumer_catalog': crpc_consumer_catalog,
+            'crpc_token_uuid': crpc_token_uuid,
+            'crpc_stale_panel_tokens': crpc_stale_panel_tokens,
+            'crpc_node_secret_stale': crpc_node_secret_stale,
+            'crpc_caddy_absent_keys': crpc_caddy_absent_keys,
             'crpc_runtime_vars': crpc_runtime_vars,
             'crpc_fill_files': crpc_fill_files,
             'crpc_bcrypt_verify': crpc_bcrypt_verify,

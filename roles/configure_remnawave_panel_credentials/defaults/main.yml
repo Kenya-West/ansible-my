@@ -150,61 +150,15 @@ crpc_catalog:
     kind: generated
     generate: {length: 50, special_chars: "{{ crpc_special_chars }}"}
 
-  # Bots and their cabinet
-  - var: vpn_server_remnawave_tgbot_bedolaga_settings
-    key: webhook_secret_token
-    requires: bot_token
-    kind: generated
-    generate: {length: 64, lower: false, special: false}
-  - var: vpn_server_remnawave_tgbot_bedolaga_settings
-    key: web_api_default_token
-    requires: bot_token
-    kind: generated
-    generate: {length: 64, lower: false, special: false}
-  - var: vpn_server_remnawave_tgbot_bedolaga_cabinet_settings
-    key: cabinet_jwt_secret
-    kind: generated
-    generate: {length: 64, special: false}
-
-  # Remnawave API tokens, one per consumer
+  # Ansible's own Remnawave API token and caddy-security API key (X-Api-Key).
+  # The services that use the panel (subscription page, mini app, bots) are
+  # listed in crpc_consumers instead.
   - var: vpn_server_remnawave_api_token
     kind: panel_token
     name: ansible
-  - var: vpn_server_remnawave_subscription_api_token
-    kind: panel_token
-    name: subscription-page
-  - var: vpn_server_remnawave_tg_miniapp_api_token
-    kind: panel_token
-    name: tg-miniapp
-  - var: vpn_server_remnawave_tgbot_bedolaga_settings
-    key: remnawave_api_key
-    requires: bot_token
-    kind: panel_token
-    name: "bedolaga-{label}"
-  - var: vpn_server_remnawave_tgbot_jolymmiels_settings
-    key: remnawave_api_token
-    requires: bot_token
-    kind: panel_token
-    name: "jolymmiels-{label}"
-
-  # caddy-security API keys (X-Api-Key). The Ansible key is also the one the
-  # subscription page uses (CADDY_AUTH_API_TOKEN).
   - var: vpn_server_remnawave_custom_login_route_api_token
     kind: caddy_key
     comment: "ansible:ansible"
-  - var: vpn_server_remnawave_tg_miniapp_x_api_key
-    kind: caddy_key
-    comment: "ansible:tg-miniapp"
-  - var: vpn_server_remnawave_tgbot_bedolaga_settings
-    key: remnawave_caddy_token
-    requires: bot_token
-    kind: caddy_key
-    comment: "ansible:bedolaga-{label}"
-  - var: vpn_server_remnawave_tgbot_jolymmiels_settings
-    key: caddy_with_auth_api_token
-    requires: bot_token
-    kind: caddy_key
-    comment: "ansible:jolymmiels-{label}"
 
   # TOTP secret of the portal admin's authenticator (the portal requires MFA).
   # Missing: an authenticator the admin already enrolled in the portal is
@@ -226,3 +180,17 @@ crpc_catalog:
     kind: reality_password
   - var: service_user_id
     kind: service_user
+
+# The services that use the panel, each with its own panel API token and
+# caddy-security API key, and the secrets Ansible makes for it: one entry per
+# service, see inventory/group_vars/vpn_server_remnawave/api_consumers.yaml.
+# A new bot only needs an entry there.
+crpc_consumers: "{{ vpn_server_remnawave_api_consumers | default([]) }}"
+
+# What the role acts on: the catalog and the entries of the consumers.
+crpc_catalog_all: "{{ crpc_catalog + (crpc_consumers | crpc_consumer_catalog) }}"
+
+# Set values the live panel or portal no longer knows are replaced (panel API
+# tokens, node SECRET_KEY) or added to the portal again as they are (caddy
+# API keys). false: only fill what is missing.
+crpc_sync_stale: true

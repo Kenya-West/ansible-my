@@ -5,6 +5,9 @@
 #                        vpn_server_remnawave_xray_reality_password;
 #   - service_user.yml   service_user_id (and
 #                        vpn_server_remnawave_service_user_name).
+# A set service_user_id is checked too (crpc_sync_stale): when the panel has
+# no service user, it is created with that UUID, which the nodes' chain
+# outbounds already carry.
 # The panel is reached from the controller (crpc_api_panel). Check mode writes
 # nothing but sets what it would write for the rest of the run, so a --check
 # of the setup can go on with it.
@@ -19,9 +22,17 @@
   ansible.builtin.include_tasks: pending.yml
   vars:
     _crpc_kinds: [reality_keys, reality_password, service_user]
+    _crpc_stale: []
+
+- name: Decide whether the set service user is checked in the panel
+  ansible.builtin.set_fact:
+    _crpc_check_service_user: >-
+      {{ crpc_sync_stale | bool
+         and 'service_user_id' not in crpc_skip_vars
+         and _crpc_pending | selectattr('kind', 'eq', 'service_user') | list | length == 0 }}
 
 - name: Read them from the panel
-  when: _crpc_pending | length > 0
+  when: _crpc_pending | length > 0 or _crpc_check_service_user
   block:
     - name: Check that the panel can be reached with an API token
       ansible.builtin.assert:
@@ -29,8 +40,8 @@
           - crpc_api_panel.token | default('') | length > 0
           - crpc_api_panel.token is not match('^<.*>$')
         fail_msg: >-
-          {{ _crpc_pending | map(attribute='label') | join(', ') }} must be read
-          from the panel, and vpn_server_remnawave_api_token is not set. Run
+          {{ (_crpc_pending | map(attribute='label') | list or ['service_user_id']) | join(', ') }}
+          must be read from the panel, and vpn_server_remnawave_api_token is not set. Run
           playbooks/anti_censorship/server/remna.yaml --tags credentials first:
           it creates the token and fills these too.
         quiet: true
@@ -39,6 +50,8 @@
       ansible.builtin.include_tasks: reality_keys.yml
       when: _crpc_pending | selectattr('kind', 'in', ['reality_keys', 'reality_password']) | list | length > 0
 
-    - name: Fill the service user
+    - name: Fill or create the service user
       ansible.builtin.include_tasks: service_user.yml
-      when: _crpc_pending | selectattr('kind', 'eq', 'service_user') | list | length > 0
+      when: >-
+        _crpc_pending | selectattr('kind', 'eq', 'service_user') | list | length > 0
+        or _crpc_check_service_user
