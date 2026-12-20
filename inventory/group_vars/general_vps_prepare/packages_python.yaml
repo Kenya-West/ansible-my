@@ -1,5 +1,5 @@
 ---
-packages_python_timeout: 30
+packages_python_timeout: 60
 packages_python_list_required: []
 packages_python_list_essentials:
   # full schema is:

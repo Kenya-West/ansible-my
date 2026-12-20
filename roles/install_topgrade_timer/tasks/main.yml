@@ -59,12 +59,51 @@
     - topgrade_installed.rc != 0
     - topgrade_installed_after.rc != 0
 
+- name: Create {{ topgrade_config_path | dirname }}
+  ansible.builtin.file:
+    path: "{{ topgrade_config_path | dirname }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+  when: role_state == 'present'
+
+- name: Render topgrade config
+  ansible.builtin.copy:
+    dest: "{{ topgrade_config_path }}"
+    owner: root
+    group: root
+    mode: "0644"
+    content: |
+      # Managed by Ansible (ansible-my), do not edit
+      # Passed to topgrade.service with --config (roles/install_topgrade_timer)
+      [misc]
+      sudo_command = {{ topgrade_sudo_command | to_json }}
+
+      [linux]
+      apt_arguments = {{ topgrade_apt_arguments | to_json }}
+  when: role_state == 'present'
+
+# sudo resets the environment; without DEBIAN_FRONTEND debconf falls back to
+# the Teletype frontend on apt runs started by topgrade
+- name: Keep DEBIAN_FRONTEND through sudo for {{ topgrade_user }}
+  ansible.builtin.copy:
+    dest: "{{ topgrade_sudoers_path }}"
+    content: |
+      # Managed by Ansible (ansible-my): roles/install_topgrade_timer
+      Defaults:{{ topgrade_user }} env_keep += "DEBIAN_FRONTEND"
+    owner: root
+    group: root
+    mode: "0440"
+    validate: /usr/sbin/visudo -cf %s
+  when: role_state == 'present'
+
 - name: Reconcile topgrade service and timer
   ansible.builtin.include_role:
     name: kwtoolset/systemd_timer
   vars:
     topgrade_exec_args: >-
-      --allow-root --yes --no-retry --no-self-update
+      --config {{ topgrade_config_path | quote }} --yes --no-ask-retry
       {% for step in topgrade_disable_steps %}--disable {{ step | quote }} {% endfor %}
       {{ topgrade_extra_args | map('quote') | join(' ') }}
     systemd_timer_state: "{{ role_state }}"
@@ -88,11 +127,11 @@
         Service:
           Type: oneshot
           SyslogIdentifier: "{{ topgrade_unit_name }}"
-          User: root
+          User: "{{ topgrade_user }}"
           Environment:
             - "DEBIAN_FRONTEND=noninteractive"
-            - "HOME=/root"
-            - "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+            - "HOME={{ topgrade_user_home }}"
+            - "PATH={{ topgrade_user_home }}/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/snap/bin"
           ExecStart: "{{ topgrade_binary_path }} {{ topgrade_exec_args | trim | regex_replace('\\s+', ' ') }}"
           TimeoutStartSec: "{{ topgrade_timeout }}"
           Nice: "10"
@@ -115,3 +154,12 @@
           Persistent: "true"
         Install:
           WantedBy: timers.target
+
+- name: Remove topgrade config and sudoers drop-in
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: absent
+  loop:
+    - "{{ topgrade_config_path }}"
+    - "{{ topgrade_sudoers_path }}"
+  when: role_state == 'absent'

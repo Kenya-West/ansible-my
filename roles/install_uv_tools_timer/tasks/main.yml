@@ -1,0 +1,70 @@
+---
+# tasks file for roles/install_uv_tools_timer
+- name: Check that uv is installed
+  ansible.builtin.stat:
+    path: "{{ uv_tools_binary_path }}"
+  register: uv_tools_binary
+  when: role_state == 'present'
+
+- name: Fail if uv is not installed
+  ansible.builtin.fail:
+    msg: >-
+      {{ uv_tools_binary_path }} does not exist. uv is installed for
+      {{ uv_tools_user }} by playbooks/base/packages_python_concurrent.yaml;
+      run it first.
+  when:
+    - role_state == 'present'
+    - not uv_tools_binary.stat.exists
+
+- name: Reconcile uv tools upgrade service and timer
+  ansible.builtin.include_role:
+    name: kwtoolset/systemd_timer
+  vars:
+    systemd_timer_state: "{{ role_state }}"
+    systemd_timer_units:
+      - name: "{{ uv_tools_unit_name }}"
+        type: service
+        scope: system
+        user: root
+        path: "{{ uv_tools_systemd_unit_path }}"
+        manage_state: false
+        enabled: false
+        Unit:
+          Description: "Upgrade uv and its tools for {{ uv_tools_user }}"
+          Documentation: "https://docs.astral.sh/uv/concepts/tools/"
+          Wants: network-online.target
+          After: network-online.target
+          ConditionPathExists: "{{ uv_tools_binary_path }}"
+        Service:
+          Type: oneshot
+          SyslogIdentifier: "{{ uv_tools_unit_name }}"
+          User: "{{ uv_tools_user }}"
+          Environment:
+            - "HOME={{ uv_tools_home }}"
+            - "PATH={{ uv_tools_home }}/.local/bin:/usr/local/bin:/usr/bin:/bin"
+          # `-` prefix: a failed self-update does not fail the unit
+          ExecStart: >-
+            {{ (['-' ~ uv_tools_binary_path ~ ' self update'] if uv_tools_self_update | bool else [])
+               + [([uv_tools_binary_path, 'tool', 'upgrade', '--all']
+                   + (uv_tools_extra_args | map('quote') | list)) | join(' ')] }}
+          TimeoutStartSec: "{{ uv_tools_timeout }}"
+          Nice: "10"
+          IOSchedulingClass: best-effort
+          IOSchedulingPriority: "7"
+      - name: "{{ uv_tools_unit_name }}"
+        type: timer
+        scope: system
+        user: root
+        path: "{{ uv_tools_systemd_unit_path }}"
+        enabled: "{{ uv_tools_enabled | bool }}"
+        state: "{{ 'started' if uv_tools_enabled | bool else 'stopped' }}"
+        Unit:
+          Description: "Schedule uv and uv tool upgrades"
+          Documentation: "https://docs.astral.sh/uv/concepts/tools/"
+        Timer:
+          Unit: "{{ uv_tools_unit_name }}.service"
+          OnCalendar: "{{ uv_tools_calendar }}"
+          RandomizedDelaySec: "{{ uv_tools_randomized_delay }}"
+          Persistent: "true"
+        Install:
+          WantedBy: timers.target

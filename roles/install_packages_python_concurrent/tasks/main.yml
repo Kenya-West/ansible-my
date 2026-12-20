@@ -83,8 +83,37 @@
     - update_config_hard
     - update_config_soft
 
+# Runs that installed the tools as root left root-owned results there
+- name: Give {{ dest_path_full }} back to {{ uv_user }}
+  become: true
+  ansible.builtin.file:
+    path: "{{ dest_path_full }}"
+    owner: "{{ uv_user }}"
+    group: "{{ uv_user }}"
+    recurse: true
+  tags:
+    - update_packages
+
+- name: Install uv for {{ uv_user }} with the standalone installer
+  become: true
+  become_user: "{{ uv_user }}"
+  ansible.builtin.shell:
+    cmd: "set -o pipefail; curl -LsSf {{ uv_installer_url | quote }} | env UV_NO_MODIFY_PATH=1 sh"
+    executable: /bin/bash
+    creates: "{{ uv_binary_path }}"
+  environment:
+    HOME: "{{ uv_user_home }}"
+  register: uv_install_result
+  retries: 3
+  delay: 5
+  until: uv_install_result is succeeded
+  tags:
+    - update_packages
+
 - name: Run commands in parallel for all packages
-  ansible.builtin.command: "{{ dest_path_full }}/scripts/run-parallel-cmds.sh --prepend 'uv tool install' --logs --timeout {{ packages_binary_timeout }} -f {{ dest_path_full }}/files/commands.txt -o {{ dest_path_full }}/files/results/results.json"
+  become: true
+  become_user: "{{ uv_user }}"
+  ansible.builtin.command: "{{ dest_path_full }}/scripts/run-parallel-cmds.sh --prepend '{{ uv_binary_path }} tool install' --logs --timeout {{ packages_python_timeout }} -f {{ dest_path_full }}/files/commands.txt -o {{ dest_path_full }}/files/results/results.json"
   register: parallel_cmds_result
   failed_when: false
   tags:
@@ -148,6 +177,31 @@
     label: "{{ item.command }}"
   when: parallel_cmds_failed_commands | length > 0
   ignore_errors: true
+  tags:
+    - update_packages
+
+- name: Find packages_python_list tools installed for root
+  become: true
+  ansible.builtin.find:
+    paths: "{{ uv_root_home }}/.local/share/uv/tools"
+    file_type: directory
+    patterns: "{{ packages_python_list | map(attribute='tool') | list }}"
+  register: uv_root_tools
+  when: uv_root_tools_cleanup | bool
+  tags:
+    - update_packages
+
+- name: Uninstall packages_python_list tools from root (they belong to {{ uv_user }})
+  become: true
+  ansible.builtin.command:
+    argv: >-
+      {{ [uv_binary_path, 'tool', 'uninstall']
+         + (uv_root_tools.files | map(attribute='path') | map('basename') | sort | list) }}
+  environment:
+    HOME: "{{ uv_root_home }}"
+  when:
+    - uv_root_tools_cleanup | bool
+    - uv_root_tools.files | default([]) | length > 0
   tags:
     - update_packages
 

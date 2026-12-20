@@ -4,7 +4,8 @@ packages_list_required:
     apt:
       - fzf
       - btop
-    snap: []
+    snap:
+      - astral-uv
   install:
     apt:
       - bash
@@ -67,7 +68,6 @@ packages_list_essentials:
       - procs
       - trippy
       - dust
-    snap_classic:
-      - astral-uv
+    snap_classic: []
 
 packages_list: "{{ packages_list_required | combine(packages_list_essentials, recursive=True, list_merge='append') }}"

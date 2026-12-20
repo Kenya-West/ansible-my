@@ -1,0 +1,8 @@
+---
+- name: Install weekly uv tool upgrade systemd timer
+  hosts: general_vps_prepare
+  become: true
+  become_user: root
+
+  roles:
+    - install_uv_tools_timer

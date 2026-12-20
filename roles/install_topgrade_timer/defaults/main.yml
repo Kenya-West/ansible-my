@@ -8,6 +8,22 @@ topgrade_systemd_unit_path: /etc/systemd/system
 topgrade_binary_path: /usr/bin/topgrade
 # Must be an entry of packages_deb_list; installed through the install_packages_deb role if missing
 topgrade_deb_package: topgrade
+# topgrade runs as this user, not as root: it elevates with `sudo` for system
+# steps (apt, snap, …) and runs per-user steps (cargo, mise, …) against this
+# user's HOME. Requires passwordless sudo for the user.
+topgrade_user: "{{ standard_user }}"
+topgrade_user_home: "/home/{{ topgrade_user }}"
+# Managed config passed with --config, so topgrade never writes a default
+# ~/.config/topgrade.toml and its settings stay in Ansible.
+topgrade_config_path: /etc/topgrade/topgrade.toml
+# Elevation helper (topgrade's `sudo_command`). Pinned to sudo, which Ansible
+# become already uses on every host; topgrade would otherwise pick doas first.
+topgrade_sudo_command: sudo
+# sudo drops DEBIAN_FRONTEND; this sudoers drop-in keeps it for topgrade_user
+topgrade_sudoers_path: /etc/sudoers.d/topgrade
+# Keep apt from stopping at conffile prompts: keep the local file unless the
+# default is untouched.
+topgrade_apt_arguments: "-o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold"
 topgrade_calendar: daily
 topgrade_randomized_delay: "2h"
 topgrade_timeout: "2h"
@@ -23,9 +39,13 @@ topgrade_apt_units:
 
 # Extra topgrade steps to skip (`--disable <step>`). `containers` pulls fresh
 # images for every local Docker image, which is not wanted on hosts whose
-# compose projects are deployed by Ansible. See `topgrade --help` for step names.
+# compose projects are deployed by Ansible. `uv` (self-update + tools) is owned
+# by install_uv_tools_timer. `self_update` (topgrade >= 18; earlier
+# --no-self-update): topgrade is updated by deb-get. See `topgrade --help`.
 topgrade_disable_steps:
   - containers
+  - uv
+  - self_update
 # Extra raw arguments appended to the topgrade command line.
 topgrade_extra_args: []
 
