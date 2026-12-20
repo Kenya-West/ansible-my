@@ -1,0 +1,52 @@
+---
+# The services that use a Remnawave panel. For each of them,
+# configure_remnawave_panel_credentials (playbooks/anti_censorship/server/remna.yaml,
+# tag credentials) fills the panel API token, the caddy-security API key and
+# the generated secrets while they are missing, and replaces the ones the
+# live panel no longer knows. To add a service or a bot, add an entry here.
+#
+#   name         the panel token name and the caddy key comment (ansible:<name>);
+#                for a list of instances, <name>-<instance name>
+#   settings     optional: the list variable that holds one item per instance
+#                (the bots); panel_token, caddy_key and the keys of generated
+#                then name keys of each item, otherwise variables
+#   requires     with settings: only the items whose key is set (a bot whose
+#                bot_token is still a placeholder is not deployed)
+#   panel_token  where its Remnawave API token goes
+#   caddy_key    where its caddy-security API key (X-Api-Key) goes
+#   generated    {where: generator options}: secrets Ansible makes for it
+#                (roles/setup/common/tasks/generate_passwords.yml)
+#   file         without settings: the host_vars file, relative to
+#                host_vars/<host>/, its variables are added to when none
+#                defines them
+#
+# The subscription page authenticates to caddy-security with Ansible's key
+# (vpn_server_remnawave_custom_login_route_api_token), so it has no caddy_key.
+vpn_server_remnawave_api_consumers:
+  - name: subscription-page
+    panel_token: vpn_server_remnawave_subscription_api_token
+
+  - name: tg-miniapp
+    panel_token: vpn_server_remnawave_tg_miniapp_api_token
+    caddy_key: vpn_server_remnawave_tg_miniapp_x_api_key
+    file: vpn_server_remnawave/remna_miniapp.yaml
+
+  - name: bedolaga
+    settings: vpn_server_remnawave_tgbot_bedolaga_settings
+    requires: bot_token
+    panel_token: remnawave_api_key
+    caddy_key: remnawave_caddy_token
+    generated:
+      webhook_secret_token: {length: 64, lower: false, special: false}
+      web_api_default_token: {length: 64, lower: false, special: false}
+
+  - name: bedolaga-cabinet
+    settings: vpn_server_remnawave_tgbot_bedolaga_cabinet_settings
+    generated:
+      cabinet_jwt_secret: {length: 64, special: false}
+
+  - name: jolymmiels
+    settings: vpn_server_remnawave_tgbot_jolymmiels_settings
+    requires: bot_token
+    panel_token: remnawave_api_token
+    caddy_key: caddy_with_auth_api_token
