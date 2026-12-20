@@ -36,8 +36,7 @@ What it does
      nodes relating to the panel (`vpn_server_remnawave_node_base_domains.xray`,
      next to `.main`, the server's own base domain), from which
      `group_vars/vpn_node/domain_generator.yaml` builds their `domains_keys`;
-   - for `matrix_server`, the admin account; for `analytics_server`, the
-     Telepush bot token (optional, hidden);
+   - for `matrix_server`, the admin account;
    - the host the server relates to by default (`host_relations.default`):
      the server itself when it joins `analytics_server` or
      `vpn_server_remnawave`, otherwise the first of those hosts.
@@ -178,7 +177,7 @@ Templates
 - `host/analytics_server/`: Prometheus (its basic auth users, the scrape jobs
   and `prometheus_server_scrape_credentials`, the credentials the nodes
   relating to the server read), PushGateway, VictoriaLogs, VictoriaMetrics,
-  the MongoDB exporter, the XRay checker, Alertmanager, Telepush and Grafana.
+  the MongoDB exporter, the XRay checker, Alertmanager and Grafana.
   The FRPS job's password is the nodes' `frp_dashboard_password`, and the
   Restic job's is the backup server's: they are placeholders unless the
   backup server is this one.

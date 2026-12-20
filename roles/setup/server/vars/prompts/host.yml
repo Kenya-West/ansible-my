@@ -236,18 +236,6 @@ prompts:
       - pattern: '^[a-z0-9._=/-]+$'
         msg: "'{{ answer }}' is not a valid Matrix user name."
 
-  - id: telepush_bot_token
-    prompt: Telegram bot token of Telepush
-    help: >-
-      telepush_bot_token of analytics_server/analytics_server_telepush.yaml,
-      created with https://t.me/BotFather. Leave empty to fill it in later.
-    secret: true
-    required: false
-    when: "'analytics_server' in answers.groups | default([], true)"
-    validate:
-      - pattern: '^[0-9]+:[A-Za-z0-9_-]{30,}$'
-        msg: That does not look like a Telegram bot token (123456789:ABC...).
-
   - id: default_relation_host_choice
     when: answers.existing_host | default(setup_server_new_choice, true) == setup_server_new_choice
     prompt: "Host {{ setup_server_hostname }} relates to by default"
