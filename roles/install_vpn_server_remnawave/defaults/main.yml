@@ -16,6 +16,8 @@ dest_path_full: "{{ dest_path_root }}/{{ project_dir }}"
 
 compose_project_name: "{{ project_dir }}"
 
+vpn_server_remnawave_auth_token_lifetime: 2592000 # 30 days
+
 # Set false to fail backups when this project's database container is stopped.
 vpn_server_remnawave_postgres_backup_skip_if_unavailable: true
 
