@@ -1,0 +1,46 @@
+{{/*
+  Telegram message of every telegram_configs receiver: it redefines the built-in
+  "telegram.default.message", so a receiver needs no `message` of its own.
+  The default parse_mode is HTML, and Alertmanager escapes the values itself.
+
+  Keep the message below Telegram's 4096 characters: Alertmanager truncates a
+  longer one, which can cut a tag in half and get the whole message rejected.
+  Hence the caps on the number of alerts listed and on the length of each value:
+  up to 8 alerts with details, or up to 30 as one line each, plus 10 resolved.
+*/}}
+{{ define "telegram.default.message" -}}
+{{- if .Alerts.Firing -}}
+🔥 <b>FIRING ({{ len .Alerts.Firing }}): {{ .GroupLabels.alertname }}</b>
+{{- if gt (len .Alerts.Firing) 8 }}
+{{- range $i, $alert := .Alerts.Firing }}{{ if lt $i 30 }}
+• {{ template "telegram.kw.name" $alert }}
+{{- end }}{{ end }}
+{{- if gt (len .Alerts.Firing) 30 }}
+<i>Only the first 30 of {{ len .Alerts.Firing }} firing alerts are listed.</i>
+{{- end }}
+{{- else }}
+{{- range .Alerts.Firing }}
+• <b>{{ template "telegram.kw.name" . }}</b>{{ with .Labels.severity }} <code>{{ . }}</code>{{ end }}
+{{- with or .Annotations.description .Annotations.summary }}
+  {{ printf "%.180s" . }}
+{{- end }}
+{{- end }}
+{{- end }}
+{{- end }}
+{{- if .Alerts.Resolved }}
+
+✅ <b>RESOLVED ({{ len .Alerts.Resolved }}): {{ .GroupLabels.alertname }}</b>
+{{- range $i, $alert := .Alerts.Resolved }}{{ if lt $i 10 }}
+• {{ template "telegram.kw.name" $alert }}
+{{- end }}{{ end }}
+{{- if gt (len .Alerts.Resolved) 10 }}
+<i>Only the first 10 of {{ len .Alerts.Resolved }} resolved alerts are listed.</i>
+{{- end }}
+{{- end }}
+{{- end }}
+
+{{ define "telegram.kw.name" -}}
+{{- if .Labels.name }}{{ printf "%.60s" .Labels.name }}
+{{- else }}{{ printf "%.60s" .Labels.instance }}{{ with .Labels.job }} ({{ printf "%.30s" . }}){{ end }}
+{{- end }}
+{{- end }}

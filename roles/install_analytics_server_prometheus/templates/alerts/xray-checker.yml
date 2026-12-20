@@ -3,7 +3,8 @@ groups:
   rules:
   - alert: XRayProxyDown
     expr: xray_proxy_status == 0
-    for: 1m
+    for: 15m
+    keep_firing_for: 30m
     labels:
       severity: critical
     annotations:
@@ -12,18 +13,20 @@ groups:
 
   - alert: XRayProxyHighLatency
     expr: xray_proxy_latency_ms > 3000
-    for: 5m
+    for: 30m
+    keep_firing_for: 30m
     labels:
       severity: critical
     annotations:
       summary: "XRay Proxy {{ $labels.name }} ({{ $labels.address }}) has high latency"
-      description: "The XRay proxy connection to {{ $labels.name }} ({{ $labels.address }}) has a latency exceeding 1000ms."
+      description: "The XRay proxy connection to {{ $labels.name }} ({{ $labels.address }}) has a latency exceeding 3000ms."
 
   - alert: XRayProxyElevatedLatency
     expr: xray_proxy_latency_ms > 1500
-    for: 2m
+    for: 1h
+    keep_firing_for: 1h
     labels:
       severity: warning
     annotations:
       summary: "XRay Proxy {{ $labels.name }} ({{ $labels.address }}) has elevated latency"
-      description: "The XRay proxy connection to {{ $labels.name }} ({{ $labels.address }}) has a latency exceeding 500ms."
+      description: "The XRay proxy connection to {{ $labels.name }} ({{ $labels.address }}) has a latency exceeding 1500ms."

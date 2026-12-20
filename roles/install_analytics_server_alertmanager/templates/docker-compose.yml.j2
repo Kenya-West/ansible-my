@@ -9,6 +9,7 @@ services:
       - caddy
     volumes:
       - ./config/config.yml:/etc/alertmanager/config.yml
+      - ./config/templates:/etc/alertmanager/templates:ro
     command:
       - '--config.file=/etc/alertmanager/config.yml'
     restart: unless-stopped

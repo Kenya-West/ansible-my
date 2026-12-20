@@ -25,6 +25,7 @@ groups:
   - alert: JobDurationTooLong
     expr: job_duration_seconds > 300
     for: 10m
+    keep_firing_for: 1h
     labels:
       severity: warning
     annotations:

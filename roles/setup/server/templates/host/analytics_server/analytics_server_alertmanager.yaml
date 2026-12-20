@@ -1,11 +1,31 @@
 alertmanager_route:
   receiver: telegram
+  # One message per kind of problem, listing everything it affects
   group_by:
     - alertname
-    - instance
-  group_wait: 10s
-  group_interval: 10s
-  repeat_interval: 1h
+  # Warnings (and any severity without a route below)
+  group_wait: 5m # collect an incident before the first message
+  group_interval: 1h # at most one update per group in this time
+  repeat_interval: 24h # reminder while nothing changes
+  routes:
+    - matchers:
+        - severity="critical"
+      group_wait: 2m
+      group_interval: 15m
+      repeat_interval: 12h
+
+# Do not report a proxy as slow while a worse alert about it is firing
+alertmanager_inhibit_rules:
+  - source_matchers:
+      - alertname="XRayProxyDown"
+    target_matchers:
+      - alertname=~"XRayProxy(High|Elevated)Latency"
+    equal: [name, address]
+  - source_matchers:
+      - alertname="XRayProxyHighLatency"
+    target_matchers:
+      - alertname="XRayProxyElevatedLatency"
+    equal: [name, address]
 
 # The message format (HTML) comes from the role: config/templates/telegram.tmpl
 alertmanager_receivers_list:
