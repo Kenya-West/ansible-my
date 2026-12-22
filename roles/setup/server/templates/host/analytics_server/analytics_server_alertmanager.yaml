@@ -14,17 +14,12 @@ alertmanager_route:
       group_interval: 15m
       repeat_interval: 12h
 
-# Do not report a proxy as slow while a worse alert about it is firing
+# Do not report a proxy as slow while it is reported as down
 alertmanager_inhibit_rules:
   - source_matchers:
       - alertname="XRayProxyDown"
     target_matchers:
-      - alertname=~"XRayProxy(High|Elevated)Latency"
-    equal: [name, address]
-  - source_matchers:
       - alertname="XRayProxyHighLatency"
-    target_matchers:
-      - alertname="XRayProxyElevatedLatency"
     equal: [name, address]
 
 # The message format (HTML) comes from the role: config/templates/telegram.tmpl

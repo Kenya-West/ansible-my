@@ -15,17 +15,18 @@ groups:
 
   - alert: JobFailed
     expr: job_status == 0
-    for: 5m
+    for: 1m
+    keep_firing_for: 3h
     labels:
       severity: critical
     annotations:
       summary: "Job {{ $labels.job }} on instance {{ $labels.instance }} has failed"
-      description: "The job '{{ $labels.job }}' on instance '{{ $labels.instance }}' has reported a status of 0 (failed) for more than 5 minutes. Investigate immediately."
+      description: "The job '{{ $labels.job }}' on instance '{{ $labels.instance }}' has reported a status of 0 (failed). Investigate immediately."
 
   - alert: JobDurationTooLong
     expr: job_duration_seconds > 300
     for: 10m
-    keep_firing_for: 1h
+    keep_firing_for: 3h
     labels:
       severity: warning
     annotations:
