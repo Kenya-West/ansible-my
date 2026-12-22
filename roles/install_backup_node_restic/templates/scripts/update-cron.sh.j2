@@ -5,4 +5,26 @@ PATH="/usr/local/bin:/usr/bin:/bin"
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" >/dev/null 2>&1 && pwd)"
 . "$SCRIPT_DIR/rclone-pass.sh"
 
-autorestic -c {{ dest_path_full }}/config/.autorestic.yaml --ci cron
+log="$(mktemp)"
+trap 'rm -f "$log"' EXIT
+
+autorestic -c {{ dest_path_full }}/config/.autorestic.yaml --ci cron 2>&1 | tee "$log"
+status=${PIPESTATUS[0]}
+
+# autorestic exits 0 even when a backup failed, so read its output: every backend
+# of every location that was due must report a saved snapshot. A location with
+# no backend listed at all failed before restic ran (a missing source, say).
+awk '
+  function check() {
+    if (location != "" && (backends == 0 || saved < backends)) {
+      printf "Backup of location %s failed: %d of %d backends saved a snapshot\n", location, saved, backends
+      failed = 1
+    }
+  }
+  /Backing up location/ { check(); location = $NF; backends = saved = 0 }
+  /^Backend: / { backends++ }
+  /^snapshot [0-9a-f]+ saved/ { saved++ }
+  END { check(); exit failed }
+' "$log" >&2 || exit 1
+
+exit "$status"

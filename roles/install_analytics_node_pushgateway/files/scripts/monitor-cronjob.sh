@@ -159,13 +159,13 @@ CMD=("$@")
 START_TIME=$(date +%s.%N)
 START_TIME_INT=$(date +%s)
 
-# Execute the command (with timeout if specified)
+# Execute the command (with timeout if specified). `||` keeps `set -e` from
+# ending the script here, so that a failure is reported too.
+EXIT_CODE=0
 if [ -n "$TIMEOUT" ]; then
-  timeout "$TIMEOUT" "${CMD[@]}"
-  EXIT_CODE=$?
+  timeout "$TIMEOUT" "${CMD[@]}" || EXIT_CODE=$?
 else
-  "${CMD[@]}"
-  EXIT_CODE=$?
+  "${CMD[@]}" || EXIT_CODE=$?
 fi
 
 # Record the end time and calculate the duration.
