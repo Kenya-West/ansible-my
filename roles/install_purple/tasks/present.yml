@@ -97,5 +97,9 @@
     group: "{{ purple_user }}"
     mode: "0600"
 
+- name: Mirror the hosts to Windows
+  ansible.builtin.include_tasks: windows.yml
+  when: purple_windows_user | length > 0
+
 - name: Install the units
   ansible.builtin.include_tasks: units.yml

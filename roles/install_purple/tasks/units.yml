@@ -25,6 +25,8 @@
           Environment:
             - "HOME={{ purple_home }}"
           ExecStart: "{{ purple_sync_command | map('quote') | join(' ') }}"
+          # Runs only after a successful sync; a failed copy fails the unit
+          ExecStartPost: "{{ [purple_windows_copy_command | map('quote') | join(' ')] if purple_windows_user else [] }}"
           TimeoutStartSec: "{{ purple_timeout }}"
       - name: "{{ purple_unit_name }}"
         type: timer

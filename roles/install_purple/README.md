@@ -31,6 +31,25 @@ differ are written to `purple_overrides`. The timer does not refresh them; run
 the playbook after changing one. Aliases are as Purple builds them with an
 empty `alias_prefix`: `local_devices-1` becomes `local-devices-1`.
 
+## Windows (WSL)
+
+With `windows_user` set, the same two files are copied to
+`C:\Users\<windows_user>\.ssh\config.d`, by the role and then by the service
+after every successful sync, and `C:\Users\<windows_user>\.ssh\config` gets the
+`Include` lines. Everything on Windows that reads this config (ssh.exe, VS Code,
+XPipe) then sees the hosts. The name must be spelled exactly as in `C:\Users`:
+
+```yaml
+# inventory/group_vars/all/z_common_hosts_secrets/1_general_vps_prepare/windows.yaml (git-ignored)
+windows_user: Some-User
+```
+
+ssh.exe rejects its whole config when another account may write to an included
+file, so the role runs it once and takes the `Include` lines out if it fails.
+
+The copy is one way: edits to the files on Windows are lost. The timer runs only
+while WSL does. Private keys are not copied; Windows uses its own `~/.ssh`.
+
 ## Providers
 
 `purple_providers` defaults to NetBox, with the URL of the inventory and

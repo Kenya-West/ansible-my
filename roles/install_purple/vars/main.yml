@@ -8,3 +8,9 @@ purple_sync_command:
   - "{{ purple_ssh_config_path }}"
   - sync
   - --remove
+
+# What Windows gets: the generated files only, under the same names.
+purple_windows_files: >-
+  {{ ([purple_overrides_path] if purple_inventory_overrides | bool else []) + [purple_ssh_config_path] }}
+purple_windows_copy_command: >-
+  {{ ['/usr/bin/cp', '--'] + purple_windows_files + [purple_windows_ssh_dir ~ '/config.d/'] }}

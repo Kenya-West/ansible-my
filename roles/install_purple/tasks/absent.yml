@@ -9,6 +9,21 @@
     state: absent
     backup: true
 
+- name: Stop including the hosts in the Windows SSH config
+  ansible.builtin.blockinfile:
+    path: "{{ purple_windows_ssh_dir }}/config"
+    marker: "# {mark} ANSIBLE MANAGED BLOCK purple"
+    state: absent
+    backup: true
+  when: purple_windows_user | length > 0
+
+- name: Remove the files mirrored to Windows
+  ansible.builtin.file:
+    path: "{{ purple_windows_ssh_dir }}/config.d/{{ item | basename }}"
+    state: absent
+  loop: "{{ [purple_overrides_path, purple_ssh_config_path] }}"
+  when: purple_windows_user | length > 0
+
 - name: Find the backups and the lock file of Purple
   ansible.builtin.find:
     paths: "{{ purple_ssh_config_path | dirname }}"

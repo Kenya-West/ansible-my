@@ -49,6 +49,14 @@ purple_inventory_overrides: true
 # one would be dropped. Empty: every *.yml next to the loaded inventory.
 purple_inventories: []
 
+# WSL: also copy the generated files to the .ssh of this Windows account, for
+# ssh.exe, VS Code, XPipe, ... Spelled exactly as in C:\Users. Empty: no copy.
+purple_windows_user: "{{ windows_user | default('') }}"
+purple_windows_users_dir: /mnt/c/Users
+purple_windows_ssh_dir: "{{ purple_windows_users_dir }}/{{ purple_windows_user }}/.ssh"
+# Checks the config after the change; the Include lines are removed if it fails.
+purple_windows_ssh_exe: /mnt/c/Windows/System32/OpenSSH/ssh.exe
+
 purple_unit_name: purple-sync
 purple_systemd_unit_path: /etc/systemd/system
 purple_calendar: hourly
