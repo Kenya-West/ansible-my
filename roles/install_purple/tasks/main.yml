@@ -1,0 +1,9 @@
+---
+# tasks file for roles/install_purple
+- name: Set up Purple
+  ansible.builtin.include_tasks: present.yml
+  when: role_state == 'present'
+
+- name: Remove Purple
+  ansible.builtin.include_tasks: absent.yml
+  when: role_state == 'absent'

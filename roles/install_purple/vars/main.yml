@@ -1,0 +1,10 @@
+---
+# vars file for roles/install_purple
+# Without a provider name `sync` covers every configured one. --remove drops
+# hosts that are gone; when a provider fails, Purple leaves the file as it is.
+purple_sync_command:
+  - "{{ purple_binary_path }}"
+  - --config
+  - "{{ purple_ssh_config_path }}"
+  - sync
+  - --remove

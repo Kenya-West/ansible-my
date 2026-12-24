@@ -1,0 +1,27 @@
+---
+- name: Remove the units
+  ansible.builtin.include_tasks: units.yml
+
+- name: Stop including the hosts in the SSH config
+  ansible.builtin.blockinfile:
+    path: "{{ purple_ssh_dir }}/config"
+    marker: "# {mark} ANSIBLE MANAGED BLOCK purple"
+    state: absent
+    backup: true
+
+- name: Find the backups and the lock file of Purple
+  ansible.builtin.find:
+    paths: "{{ purple_ssh_config_path | dirname }}"
+    patterns:
+      - "{{ purple_ssh_config_path | basename }}.bak.*"
+      - "{{ purple_ssh_config_path | basename }}.purple_lock"
+    hidden: true
+  register: purple_leftovers
+
+- name: Remove the binary and the generated files
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: absent
+  loop: >-
+    {{ [purple_binary_path, purple_providers_path, purple_overrides_path, purple_ssh_config_path]
+       + (purple_leftovers.files | map(attribute='path') | list) }}

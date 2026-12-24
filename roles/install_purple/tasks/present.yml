@@ -1,0 +1,101 @@
+---
+- name: Validate the providers
+  ansible.builtin.assert:
+    that:
+      - purple_providers | length > 0
+      - purple_providers | rejectattr('id', 'defined') | length == 0
+      - purple_providers | map(attribute='id') | reject('match', '^[a-z0-9]+(:[A-Za-z0-9_-]+)?$') | length == 0
+      - purple_providers | map(attribute='id') | unique | length == purple_providers | length
+      - >-
+        purple_providers | selectattr('id', 'match', '^netbox') | rejectattr('url', 'defined') | length == 0
+      - >-
+        purple_providers | selectattr('id', 'match', '^netbox')
+        | rejectattr('url', 'match', '^https://') | length == 0
+    fail_msg: >-
+      purple_providers needs entries with a unique id, `<provider>` or
+      `<provider>:<label>`; a netbox entry also needs an https:// url (taken from
+      the NetBox inventory: run with -i inventory/production.yml).
+    quiet: true
+
+- name: Require every inventory for the overrides
+  ansible.builtin.assert:
+    that: purple_missing | length == 0
+    fail_msg: >-
+      Load every inventory at once, or the overrides of its hosts are dropped.
+      Missing: {{ purple_missing | join(', ') }}. Set purple_inventories to
+      require other files, or purple_inventory_overrides to false.
+    quiet: true
+  vars:
+    purple_missing: >-
+      {{ (purple_inventories | default(query('ansible.builtin.fileglob', inventory_dir ~ '/*.yml'), true))
+         | map('realpath') | difference(ansible_inventory_sources | map('realpath')) }}
+  when: purple_inventory_overrides | bool
+
+- name: Install the binary
+  ansible.builtin.include_tasks: install.yml
+
+- name: Create the directories
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    owner: "{{ purple_user }}"
+    group: "{{ purple_user }}"
+    mode: "0700"
+  loop:
+    - "{{ purple_ssh_dir }}"
+    - "{{ purple_ssh_config_path | dirname }}"
+    - "{{ purple_providers_path | dirname }}"
+
+- name: Configure the providers
+  ansible.builtin.template:
+    src: providers.j2
+    dest: "{{ purple_providers_path }}"
+    owner: "{{ purple_user }}"
+    group: "{{ purple_user }}"
+    mode: "0600"
+  no_log: true
+
+- name: Write the overrides from the inventory
+  ansible.builtin.template:
+    src: overrides.j2
+    dest: "{{ purple_overrides_path }}"
+    owner: "{{ purple_user }}"
+    group: "{{ purple_user }}"
+    mode: "0600"
+  when: purple_inventory_overrides | bool
+
+- name: Remove the overrides
+  ansible.builtin.file:
+    path: "{{ purple_overrides_path }}"
+    state: absent
+  when: not purple_inventory_overrides | bool
+
+- name: Sync now
+  ansible.builtin.command:
+    argv: "{{ purple_sync_command }}"
+  become: true
+  become_user: "{{ purple_user }}"
+  environment:
+    HOME: "{{ purple_home }}"
+  register: purple_sync
+  changed_when: purple_sync.stdout is search('(Added|updated|Removed) [1-9]')
+
+# First in the file: below a Host line the Include would apply to that host only.
+# Exact names, not config.d/*: Purple keeps backups and a lock file there.
+- name: Include the hosts in the SSH config
+  ansible.builtin.blockinfile:
+    path: "{{ purple_ssh_dir }}/config"
+    block: |
+      Include {{ purple_overrides_path }}
+      Include {{ purple_ssh_config_path }}
+    marker: "# {mark} ANSIBLE MANAGED BLOCK purple"
+    insertbefore: BOF
+    append_newline: true
+    create: true
+    backup: true
+    owner: "{{ purple_user }}"
+    group: "{{ purple_user }}"
+    mode: "0600"
+
+- name: Install the units
+  ansible.builtin.include_tasks: units.yml

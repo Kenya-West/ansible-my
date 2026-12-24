@@ -1,0 +1,8 @@
+# Managed by Ansible (ansible-my): purple_providers, roles/install_purple
+{% for provider in purple_providers %}
+[{{ provider.id }}]
+{% for key, value in ({'auto_sync': false} | combine(provider)).items() if key != 'id' %}
+{{ key }}={{ (value | string | lower) if value is boolean else value }}
+{% endfor %}
+
+{% endfor %}
