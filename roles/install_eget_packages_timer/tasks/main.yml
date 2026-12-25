@@ -1,0 +1,118 @@
+---
+# tasks file for roles/install_eget_packages_timer
+- name: Check eget, its config and its record of installed packages
+  ansible.builtin.stat:
+    path: "{{ item }}"
+  loop:
+    - "{{ eget_timer_binary_path }}"
+    - "{{ eget_timer_config_path }}"
+    - "{{ eget_timer_installed_path }}"
+  register: eget_timer_files
+  when: role_state == 'present'
+
+- name: Fail if eget has nothing to update
+  ansible.builtin.assert:
+    that: item.stat.exists
+    fail_msg: >-
+      {{ item.item }} does not exist. Run playbooks/base/eget.yaml, then
+      playbooks/maintenance/copy_binaries_to_hosts.yaml or
+      playbooks/base/packages_eget_inherelab.yaml first.
+    quiet: true
+  loop: "{{ eget_timer_files.results }}"
+  loop_control:
+    label: "{{ item.item }}"
+  when: role_state == 'present'
+
+- name: Require a GitHub token
+  ansible.builtin.assert:
+    that: eget_timer_github_token | length > 0
+    fail_msg: "github_api_token_eget is empty: GitHub would rate-limit the update checks."
+    quiet: true
+  when: role_state == 'present'
+
+- name: Install the update script
+  ansible.builtin.copy:
+    src: eget-packages-upgrade.sh
+    dest: "{{ eget_timer_script_path }}"
+    owner: root
+    group: root
+    mode: "0755"
+  when: role_state == 'present'
+
+- name: Write the GitHub token for the service
+  ansible.builtin.copy:
+    dest: "{{ eget_timer_env_path }}"
+    content: |
+      # Managed by Ansible (ansible-my): roles/install_eget_packages_timer
+      EGET_GITHUB_TOKEN={{ eget_timer_github_token }}
+    owner: root
+    group: root
+    mode: "0600"
+  no_log: true
+  when: role_state == 'present'
+
+- name: Reconcile eget packages upgrade service and timer
+  ansible.builtin.include_role:
+    name: kwtoolset/systemd_timer
+  vars:
+    systemd_timer_state: "{{ role_state }}"
+    systemd_timer_units:
+      - name: "{{ eget_timer_unit_name }}"
+        type: service
+        scope: system
+        user: root
+        path: "{{ eget_timer_systemd_unit_path }}"
+        manage_state: false
+        enabled: false
+        Unit:
+          Description: "Update packages installed by eget"
+          Documentation: "https://github.com/inherelab/eget"
+          Wants: network-online.target
+          After: network-online.target
+          ConditionPathExists: "{{ eget_timer_binary_path }}"
+        Service:
+          Type: oneshot
+          SyslogIdentifier: "{{ eget_timer_unit_name }}"
+          User: root
+          EnvironmentFile: "{{ eget_timer_env_path }}"
+          Environment:
+            - "HOME={{ eget_timer_home }}"
+            - "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+            - "EGET_USER={{ eget_timer_user }}"
+            - "EGET_CONFIG={{ eget_timer_config_path }}"
+            - "EGET_BIN={{ eget_timer_binary_path }}"
+            - "EGET_BIN_DIR={{ eget_timer_bin_dir }}"
+            - "EGET_CACHE_DIR={{ eget_timer_cache_dir }}"
+            - "EGET_TIMEOUT={{ eget_timer_command_timeout }}"
+            - "EGET_RETRIES={{ eget_timer_retries }}"
+          ExecStart: "{{ eget_timer_script_path }}"
+          TimeoutStartSec: "{{ eget_timer_timeout }}"
+          Nice: "10"
+          IOSchedulingClass: best-effort
+          IOSchedulingPriority: "7"
+      - name: "{{ eget_timer_unit_name }}"
+        type: timer
+        scope: system
+        user: root
+        path: "{{ eget_timer_systemd_unit_path }}"
+        enabled: "{{ eget_timer_enabled | bool }}"
+        state: "{{ 'started' if eget_timer_enabled | bool else 'stopped' }}"
+        Unit:
+          Description: "Schedule updates of packages installed by eget"
+          Documentation: "https://github.com/inherelab/eget"
+        Timer:
+          Unit: "{{ eget_timer_unit_name }}.service"
+          OnCalendar: "{{ eget_timer_calendar }}"
+          RandomizedDelaySec: "{{ eget_timer_randomized_delay }}"
+          Persistent: "true"
+        Install:
+          WantedBy: timers.target
+
+- name: Remove the update script and the token file
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: absent
+  loop:
+    - "{{ eget_timer_script_path }}"
+    - "{{ eget_timer_env_path }}"
+  when: role_state == 'absent'

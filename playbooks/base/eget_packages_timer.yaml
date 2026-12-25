@@ -1,0 +1,8 @@
+---
+- name: Install weekly eget packages upgrade systemd timer
+  hosts: general_vps_prepare
+  become: true
+  become_user: root
+
+  roles:
+    - install_eget_packages_timer
