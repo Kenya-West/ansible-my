@@ -1,6 +1,6 @@
 ---
 - name: Reconcile only the selected host on its related billing server
-  infra_billing:
+  kenyawest.infra_billing.records:
     api_url: >-
       {{ hostvars[sibh_server].infra_billing_api_url if hostvars[sibh_server].infra_billing_api_url is defined
          else 'https://' ~ hostvars[sibh_server].domains_keys.infra_billing }}
