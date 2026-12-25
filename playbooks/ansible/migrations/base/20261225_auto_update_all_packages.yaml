@@ -1,0 +1,68 @@
+---
+# Brings automatic updates to everything installed on a host. Replaces
+# 20261218_uv_user_scope_topgrade_user.yaml and includes all of its steps.
+#
+#   What updates         Timer                              When
+#   apt packages         unattended-upgrades-daily          Sun-Fri 04:00 Tokyo, no reboot
+#                        unattended-upgrades-reboot         Sat 04:00 Tokyo, reboots if needed
+#   uv and its tools     uv-tools-upgrade                   Saturday 04:00
+#   deb-get packages     topgrade                           daily
+#   (PowerShell, ...), snap, mise, ...
+#   eget packages        eget-packages-upgrade              Sunday 05:00
+#
+# Docker is never upgraded automatically, nor is a pinned PowerShell.
+#
+# The order matters:
+#   1. unattended_upgrades comes before topgrade_timer, which turns off topgrade's
+#      own apt step: the other way round nothing would upgrade apt packages.
+#   2. packages_python_concurrent installs uv to ~/.local/bin of standard_user and
+#      its tools as that user, and uninstalls the tools older runs gave to root.
+#      Then the `astral-uv` snap is removed, and the uv timer installed.
+#   3. packages_deb comes before topgrade_timer: it installs topgrade, and takes a
+#      pinned PowerShell off deb-get's list, which `deb-get upgrade` would replace.
+#   4. eget and its packages come before eget_packages_timer, which needs eget's
+#      config and its record of installed packages (installed.toml).
+#
+# Installs the full package lists of general_vps_prepare (Python, deb-get, eget),
+# also on a host that was set up with bootstrap_minimal.yaml.
+#
+# Safe to run again. Needs github_api_token_eget.
+#
+#   ansible-playbook -i inventory/production.yml -i inventory/staging.yml \
+#     playbooks/ansible/migrations/base/20261225_auto_update_all_packages.yaml [-l <host>]
+
+# 1. Operating system (apt)
+- import_playbook: ../../../base/unattended_upgrades.yaml
+
+# 2. uv and its tools
+- import_playbook: ../../../base/packages_python_concurrent.yaml
+
+- name: Uninstall the uv snap (uv is user-scoped now)
+  hosts: general_vps_prepare
+  become: true
+  become_user: root
+
+  vars:
+    packages_list_required:
+      uninstall:
+        apt: []
+        snap:
+          - astral-uv
+    # install_packages reads packages_list, which group_vars build from
+    # packages_list_required + packages_list_essentials: use only the above
+    packages_list: "{{ packages_list_required }}"
+
+  roles:
+    - name: install_packages
+
+- import_playbook: ../../../base/uv_tools_timer.yaml
+
+# 3. deb-get packages, PowerShell included, and what else topgrade updates
+- import_playbook: ../../../base/debget.yaml
+- import_playbook: ../../../base/packages_deb.yaml
+- import_playbook: ../../../base/topgrade_timer.yaml
+
+# 4. eget packages
+- import_playbook: ../../../base/eget.yaml
+- import_playbook: ../../../maintenance/copy_binaries_to_hosts.yaml
+- import_playbook: ../../../base/eget_packages_timer.yaml
