@@ -1,0 +1,56 @@
+---
+# The values host_vars holds that the live panel no longer knows, after the
+# panel was recreated or its database restored from another time:
+#   - panel API tokens whose `uuid` claim is not among the panel's tokens;
+#   - a node SECRET_KEY made by another panel (another CA or JWT key).
+# They are replaced like missing ones. The caddy API keys the portal lacks
+# are handled in caddy.yml: they are added again as they are.
+#
+# Needs _crpc_admin_headers (panel_admin.yml).
+# Output: _crpc_stale  labels, for pending.yml
+
+- name: Collect the panel tokens and the node SECRET_KEY host_vars holds
+  ansible.builtin.set_fact:
+    _crpc_stale_items: >-
+      {{ crpc_catalog_all
+         | rejectattr('var', 'in', crpc_skip_vars)
+         | list
+         | crpc_set_items(hostvars[inventory_hostname], ['panel_token', 'node_secret']) }}
+  no_log: true
+
+- name: List the panel API tokens the panel holds
+  ansible.builtin.uri:
+    url: "{{ crpc_panel_api_url }}/api/tokens"
+    headers: "{{ _crpc_admin_headers }}"
+    return_content: true
+  register: _crpc_stale_tokens
+  check_mode: false
+  no_log: true
+
+- name: Read the SECRET_KEY the panel gives its nodes now
+  ansible.builtin.uri:
+    url: "{{ crpc_panel_api_url }}/api/keygen"
+    headers: "{{ _crpc_admin_headers }}"
+    return_content: true
+  register: _crpc_stale_keygen
+  check_mode: false
+  no_log: true
+  when: _crpc_stale_items | selectattr('kind', 'eq', 'node_secret') | list | length > 0
+
+- name: Work out the values the panel no longer knows
+  ansible.builtin.set_fact:
+    _crpc_stale: >-
+      {{ (_crpc_stale_items | crpc_stale_panel_tokens(_crpc_stale_tokens.json.response.tokens | default([])))
+         + (_crpc_stale_items | selectattr('kind', 'eq', 'node_secret') | map(attribute='label') | list
+            if _crpc_stale_keygen is not skipped
+               and (vpn_server_remnawave_node_secret_key
+                    | crpc_node_secret_stale(_crpc_stale_keygen.json.response.secretKey))
+            else []) }}
+  no_log: true
+
+- name: Show the values the panel no longer knows
+  ansible.builtin.debug:
+    msg: >-
+      {{ ('Not known to the live panel, replaced: ' ~ (_crpc_stale | join(', ')))
+         if _crpc_stale else 'Every panel API token and the node SECRET_KEY belong to the live panel' }}
+  changed_when: _crpc_stale | length > 0

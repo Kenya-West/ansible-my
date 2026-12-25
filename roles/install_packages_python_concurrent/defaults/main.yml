@@ -13,3 +13,16 @@ source_paths_add_user_dirs: []
 
 dest_path_root: "/home/{{ standard_user }}/{{ general_vps_prepare.project.root }}"
 dest_path_full: "{{ dest_path_root }}/{{ project_dir }}"
+
+# uv is user-scoped: the standalone installer puts it in ~/.local/bin of this
+# user (with an install receipt, so `uv self update` works), and the tools in
+# packages_python_list go to that user's ~/.local/share/uv/tools.
+uv_user: "{{ standard_user }}"
+uv_user_home: "/home/{{ uv_user }}"
+uv_binary_path: "{{ uv_user_home }}/.local/bin/uv"
+uv_installer_url: "https://astral.sh/uv/install.sh"
+
+# Older runs installed the tools as root. Uninstall from root's uv the tools of
+# packages_python_list that are found there (other root tools are kept).
+uv_root_tools_cleanup: true
+uv_root_home: /root

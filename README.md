@@ -254,6 +254,7 @@ Hosts are virtual machines (status *Active*), described by tags:
 | `group:<group>` | The host is in `<group>` in every environment it is in. |
 | `group:<group>@<env>` | The host is in `<group>` in `<env>` only, e.g. a production server that staging hosts also use as their analytics server. |
 | `provider:`, `country:`, `region:`, `type:` | Descriptive; not read by the inventory. |
+| `opt-in` | The host takes part in its groups only when `--limit` names it. |
 
 `web` needs no tag: every host in `vpn_node` or `web_private` is in it,
 besides the hosts tagged `group:web` explicitly (servers running Caddy).
@@ -266,6 +267,25 @@ variables (`netbox_site`, `netbox_cluster`, `netbox_tags`, ...).
 The setup wizards (`add_host_initial.yaml`, `add_host_private.yaml`,
 `add_server_initial.yaml`) create the NetBox records themselves; see
 [`roles/setup/common`](roles/setup/common/README.md).
+
+**Opt-in hosts** (tag `opt-in`, e.g. the control machine) stay in the inventory
+and in `all`, so `hosts: localhost` and `delegate_to` work as always, but they
+are taken out of their groups unless `--limit` names them:
+
+```bash
+ansible-playbook ... playbook.yaml                                      # skipped
+ansible-playbook ... playbook.yaml --limit localhost                    # only localhost
+ansible-playbook ... playbook.yaml --limit general_vps_prepare,localhost # the group and localhost
+```
+
+- They stay in `domain_controller` (plugin option `opt_in_keep_groups`).
+- Plays on everything use `hosts: all:!opt_in_skipped`; a new `hosts: all` play
+  that changes hosts should do the same.
+- A skipped host is absent from everything built from a group, not only from
+  plays: do not tag a `vpn_node`, `analytics_node` or `domain_management` host
+  unless it should also leave the Remnawave nodes, the monitoring targets or the
+  DNS sync (`sync_state.yaml` deletes the records of a host it does not see).
+- A skipped host does not get the `group_vars` of the groups it left.
 
 ### Configuration
 

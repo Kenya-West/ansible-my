@@ -1,38 +1,17 @@
-Role Name
-=========
+# install_packages_python_concurrent
 
-A brief description of the role goes here.
+Installs uv and the tools of `packages_python_list` for `standard_user`
+(`uv_user`). uv is user-scoped:
 
-Requirements
-------------
+1. uv is installed to `~/.local/bin/uv` with the standalone installer
+   (`uv_installer_url`, `UV_NO_MODIFY_PATH=1`), only if that file is missing.
+   It updates itself through `install_uv_tools_timer` (`uv self update`).
+2. `uv tool install <tool>` runs in parallel (GNU parallel, `run-parallel-cmds.sh`,
+   per-command timeout `packages_python_timeout`) as that user, into
+   `~/.local/share/uv/tools` with binaries in `~/.local/bin`.
+3. Tools of `packages_python_list` still installed for root by older runs are
+   uninstalled from root (`uv_root_tools_cleanup`); other root tools are kept.
 
-Any pre-requisites that may not be covered by Ansible itself or the role should be mentioned here. For instance, if the role uses the EC2 module, it may be a good idea to mention in this section that the boto package is required.
-
-Role Variables
---------------
-
-A description of the settable variables for this role should go here, including any variables that are in defaults/main.yml, vars/main.yml, and any variables that can/should be set via parameters to the role. Any variables that are read from other roles and/or the global scope (ie. hostvars, group vars, etc.) should be mentioned here as well.
-
-Dependencies
-------------
-
-A list of other roles hosted on Galaxy should go here, plus any details in regards to parameters that may need to be set for other roles, or variables that are used from other roles.
-
-Example Playbook
-----------------
-
-Including an example of how to use your role (for instance, with variables passed in as parameters) is always nice for users too:
-
-    - hosts: servers
-      roles:
-         - { role: username.rolename, x: 42 }
-
-License
--------
-
-BSD
-
-Author Information
-------------------
-
-An optional section for the role authors to include contact information, or a website (HTML is not allowed).
+The `astral-uv` snap is in `packages_list.uninstall.snap`
+(inventory/group_vars/general_vps_prepare/packages.yaml).
+Weekly upgrades: `install_uv_tools_timer`.

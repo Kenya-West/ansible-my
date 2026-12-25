@@ -1,7 +1,7 @@
 ---
 
 - name: Add a domain to domains_node.remna_node_extra for selected hosts
-  hosts: all
+  hosts: all:!opt_in_skipped
   connection: local
   become: false
   gather_facts: false

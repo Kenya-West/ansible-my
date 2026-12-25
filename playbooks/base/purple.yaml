@@ -1,0 +1,14 @@
+---
+# Sync the hosts in NetBox (and any other provider in purple_providers) to the
+# SSH config of the controller, now and hourly. Only for the controller: the
+# provider tokens are written there. Load every inventory:
+#
+#   ansible-playbook -i inventory/production.yml -i inventory/staging.yml \
+#     playbooks/base/purple.yaml
+- name: Sync hosts to the SSH config with Purple
+  hosts: localhost
+  become: true
+  become_user: root
+
+  roles:
+    - install_purple

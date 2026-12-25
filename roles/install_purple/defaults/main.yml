@@ -1,0 +1,66 @@
+---
+# defaults file for roles/install_purple
+role_state: present
+
+# Release to install, without the "v". Purple releases several times a week, so
+# the version is pinned; the archive is checked against the release's .sha256.
+purple_version: "3.40.1"
+# Root-owned on purpose: Purple cannot replace itself and drift from the pin.
+purple_binary_path: /usr/local/bin/purple
+
+purple_user: "{{ standard_user }}"
+purple_home: "/home/{{ purple_user }}"
+purple_ssh_dir: "{{ purple_home }}/.ssh"
+# Written by Purple only. Keep it apart from ~/.ssh/config: Purple would add a
+# second `<name>-2` entry for every host that is already there by hand.
+purple_ssh_config_path: "{{ purple_ssh_dir }}/config.d/purple"
+# Written by this role only, read by ssh before the file above.
+purple_overrides_path: "{{ purple_ssh_dir }}/config.d/purple_overrides"
+purple_providers_path: "{{ purple_home }}/.purple/providers"
+
+# The providers Purple syncs from. `id` is `<provider>` or `<provider>:<label>`
+# (several accounts of one provider, then all of them need a label). The other
+# keys go to ~/.purple/providers as they are: token, url, user, key,
+# alias_prefix, filter, regions, profile, project, verify_tls, ...
+# Purple's own defaults are user=root and a short alias prefix (nb-, aws-, ...).
+purple_providers:
+  - id: netbox
+    url: "{{ purple_netbox_url }}"
+    token: "{{ netbox_token }}"
+    user: "{{ purple_user }}"
+    alias_prefix: ""
+    filter: status=active
+
+# api_endpoint of the first NetBox inventory the play runs with.
+purple_netbox_url: >-
+  {%- set urls = [] -%}
+  {%- for src in ansible_inventory_sources | default([]) if src is file and src is search('\.ya?ml$') -%}
+  {%-   set cfg = lookup('ansible.builtin.file', src) | from_yaml -%}
+  {%-   if cfg is mapping and cfg.api_endpoint | default('') -%}
+  {%-     set _ = urls.append(cfg.api_endpoint) -%}
+  {%-   endif -%}
+  {%- endfor -%}
+  {{ urls | first | default('') }}
+
+# Purple knows one user and one port per provider. Hosts whose ansible_user,
+# ansible_port or ansible_host differ get an entry in purple_overrides_path.
+purple_inventory_overrides: true
+# Inventories that must all be loaded, otherwise the overrides of the missing
+# one would be dropped. Empty: every *.yml next to the loaded inventory.
+purple_inventories: []
+
+# WSL: also copy the generated files to the .ssh of this Windows account, for
+# ssh.exe, VS Code, XPipe, ... Spelled exactly as in C:\Users. Empty: no copy.
+purple_windows_user: "{{ windows_user | default('') }}"
+purple_windows_users_dir: /mnt/c/Users
+purple_windows_ssh_dir: "{{ purple_windows_users_dir }}/{{ purple_windows_user }}/.ssh"
+# Checks the config after the change; the Include lines are removed if it fails.
+purple_windows_ssh_exe: /mnt/c/Windows/System32/OpenSSH/ssh.exe
+
+purple_unit_name: purple-sync
+purple_systemd_unit_path: /etc/systemd/system
+purple_calendar: hourly
+purple_randomized_delay: "5m"
+purple_timeout: "5m"
+# Install and enable the timer; false installs the units but keeps the timer stopped.
+purple_enabled: true

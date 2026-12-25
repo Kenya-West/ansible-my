@@ -9,9 +9,11 @@
 - import_playbook: ../base/packages_deb.yaml
 - import_playbook: ../base/python_mirrors.yaml
 - import_playbook: ../base/packages_python_concurrent.yaml
+- import_playbook: ../base/uv_tools_timer.yaml
 - import_playbook: ../base/docker.yaml
 - import_playbook: ../base/docker_mirrors.yaml
 - import_playbook: ../base/docker_prune_timer.yaml
+- import_playbook: ../base/eget_packages_timer.yaml
 - import_playbook: ../base/topgrade_timer.yaml
 - import_playbook: ../base/unattended_upgrades.yaml
 - import_playbook: ../base/ohmyposh.yaml

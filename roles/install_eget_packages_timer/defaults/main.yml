@@ -1,0 +1,37 @@
+---
+# defaults file for roles/install_eget_packages_timer
+role_state: present
+
+eget_timer_unit_name: eget-packages-upgrade
+eget_timer_systemd_unit_path: /etc/systemd/system
+eget_timer_script_path: /usr/local/sbin/eget-packages-upgrade
+# Root-only file with EGET_GITHUB_TOKEN. The unit file is world-readable, so
+# the token cannot go into its Environment=.
+eget_timer_env_path: /etc/eget-packages-upgrade.env
+# One run asks the GitHub API about every package. Without a token GitHub allows
+# 60 requests per hour, which is not enough.
+eget_timer_github_token: "{{ github_api_token_eget | default('', true) }}"
+
+# Owner of eget's state and binaries, as in install_packages_eget_inherelab
+eget_timer_user: "{{ standard_user }}"
+eget_timer_home: "/home/{{ eget_timer_user }}"
+eget_timer_config_path: "{{ eget_timer_home }}/.config/eget/eget.toml"
+eget_timer_installed_path: "{{ eget_timer_home }}/.config/eget/installed.toml"
+eget_timer_bin_dir: "{{ eget_location_bin | default('/usr/local/bin') }}"
+eget_timer_binary_path: "{{ eget_timer_bin_dir }}/eget"
+# `cache_dir` of eget.toml ("~/.cache/eget") as eget sees it when run by root: it
+# ignores HOME here. The downloads in it are deleted before and after a run.
+eget_timer_cache_dir: /root/.cache/eget
+
+# Sunday: after the uv tools (Saturday) and the weekly Docker prune
+eget_timer_calendar: "Sun *-*-* 05:00:00"
+eget_timer_randomized_delay: "2h"
+# Download attempts per URL
+eget_timer_retries: 3
+# Seconds one eget call may take: `eget update --all`, or one URL package
+eget_timer_command_timeout: 1800
+# Limit for the whole run
+eget_timer_timeout: "2h"
+
+# Install and enable the timer; false installs the units but keeps the timer stopped.
+eget_timer_enabled: true

@@ -1,0 +1,82 @@
+---
+# The drive is case-insensitive, so a misspelled name would work here and only
+# look wrong; compare it with the directory listing instead.
+- name: List the Windows accounts
+  ansible.builtin.command:
+    argv: [ls, -1, "{{ purple_windows_users_dir }}"]
+  register: purple_windows_accounts
+  changed_when: false
+  check_mode: false
+
+- name: Check the Windows user name
+  ansible.builtin.assert:
+    that: purple_windows_user in purple_windows_accounts.stdout_lines
+    fail_msg: >-
+      There is no `{{ purple_windows_user }}` in {{ purple_windows_users_dir }}
+      (upper and lower case matter). Fix windows_user; found:
+      {{ purple_windows_accounts.stdout_lines | join(', ') }}.
+    quiet: true
+
+# No owner or mode in this file: Windows files get their ACL from the directory
+- name: Create the Windows directory
+  ansible.builtin.file:
+    path: "{{ purple_windows_ssh_dir }}/config.d"
+    state: directory
+
+- name: Compare the hosts on Windows
+  ansible.builtin.command:
+    argv: [cmp, --silent, "{{ item }}", "{{ purple_windows_ssh_dir }}/config.d/{{ item | basename }}"]
+  loop: "{{ purple_windows_files }}"
+  register: purple_windows_compared
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
+# The command of the service. The copy module cannot be used: with remote_src it
+# fails with ENOENT for new files on a WSL drive, after writing them.
+- name: Copy the hosts to Windows
+  ansible.builtin.command:
+    argv: "{{ purple_windows_copy_command }}"
+  become: true
+  become_user: "{{ purple_user }}"
+  changed_when: true
+  when: purple_windows_compared.results | rejectattr('rc', 'equalto', 0) | length > 0
+
+- name: Include the hosts in the Windows SSH config
+  block:
+    # Relative paths: ssh.exe resolves them against its own ~/.ssh
+    - name: Add the Include lines
+      ansible.builtin.blockinfile:
+        path: "{{ purple_windows_ssh_dir }}/config"
+        block: |
+          {% for file in purple_windows_files %}
+          Include config.d/{{ file | basename }}
+          {% endfor %}
+        marker: "# {mark} ANSIBLE MANAGED BLOCK purple"
+        insertbefore: BOF
+        append_newline: true
+        create: true
+        backup: true
+
+    # ssh.exe refuses the whole config, so every connection, when another
+    # account may write to an included file
+    - name: Check that ssh.exe accepts the config
+      ansible.builtin.command:
+        argv: ["{{ purple_windows_ssh_exe }}", -G, localhost]
+      become: true
+      become_user: "{{ purple_user }}"
+      changed_when: false
+
+  rescue:
+    - name: Take the Include lines out again
+      ansible.builtin.blockinfile:
+        path: "{{ purple_windows_ssh_dir }}/config"
+        marker: "# {mark} ANSIBLE MANAGED BLOCK purple"
+        state: absent
+
+    - name: Report the refused config
+      ansible.builtin.fail:
+        msg: >-
+          The hosts are not included in {{ purple_windows_ssh_dir }}/config:
+          {{ ansible_failed_result.stderr | default('', true) | trim
+             or ansible_failed_result.msg | default('unknown error') }}

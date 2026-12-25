@@ -1,6 +1,6 @@
 ---
 - name: Remove user, stop his Docker containers and remove his directories completely
-  hosts: all
+  hosts: all:!opt_in_skipped
   become: true
 
   roles:

@@ -9,7 +9,6 @@ analytics_server:
       xray_checker: "{{ analytics_server.project.root }}/xray_checker"
       pushgateway: "{{ analytics_server.project.root }}/pushgateway"
       mongodb: "{{ analytics_server.project.root }}/mongodb_exporter"
-      telepush: "{{ analytics_server.project.root }}/telepush"
       alertmanager: "{{ analytics_server.project.root }}/alertmanager"
       victorialogs: "{{ analytics_server.project.root }}/victorialogs"
       victoriametrics: "{{ analytics_server.project.root }}/victoriametrics"

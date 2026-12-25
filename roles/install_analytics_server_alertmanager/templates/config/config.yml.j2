@@ -4,5 +4,13 @@ global:
 route:
   {{ alertmanager_route | to_nice_yaml(indent=2, sort_keys=false) | trim | indent(2, false) }}
 
+{% if alertmanager_inhibit_rules | default([], true) | length > 0 %}
+inhibit_rules:
+  {{ alertmanager_inhibit_rules | to_nice_yaml(indent=2, sort_keys=false) | trim | indent(2, false) }}
+
+{% endif %}
+templates:
+  - /etc/alertmanager/templates/*.tmpl
+
 receivers:
   {{ alertmanager_receivers_list | to_nice_yaml(indent=2, sort_keys=false) | trim | indent(2, false) }}

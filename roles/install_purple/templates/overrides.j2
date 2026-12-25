@@ -1,0 +1,28 @@
+# Managed by Ansible (ansible-my): roles/install_purple
+# Hosts whose connection differs from what Purple writes. ssh keeps the first
+# value it reads, and this file is included before the one of Purple.
+{% for name in groups['all'] | sort %}
+{%   set host = hostvars[name] %}
+{%   if host.ansible_connection | default('ssh') != 'local' %}
+{%     set address = host.ansible_host | default('') | string %}
+{%     set primary = host.netbox_primary_ip4 | default('') | string %}
+{%     set options = [] %}
+{%     if address and primary and address != primary %}
+{%       set _ = options.append('HostName ' ~ address) %}
+{%     endif %}
+{%     if host.ansible_user | default(purple_user) != purple_user %}
+{%       set _ = options.append('User ' ~ host.ansible_user) %}
+{%     endif %}
+{%     if host.ansible_port | default(22) | int != 22 %}
+{%       set _ = options.append('Port ' ~ host.ansible_port) %}
+{%     endif %}
+{%     if options %}
+
+{# Purple's alias: lowercase, every run of other characters is one hyphen #}
+Match originalhost {{ name | lower | regex_replace('[^a-z0-9]+', '-') | regex_replace('^-|-$', '') }}
+{%       for option in options %}
+    {{ option }}
+{%       endfor %}
+{%     endif %}
+{%   endif %}
+{% endfor %}

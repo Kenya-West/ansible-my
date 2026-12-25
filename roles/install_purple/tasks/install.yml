@@ -1,0 +1,51 @@
+---
+- name: Read the installed Purple version
+  ansible.builtin.command:
+    argv: ["{{ purple_binary_path }}", --version]
+  register: purple_installed
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
+- name: Install Purple {{ purple_version }}
+  when:
+    - purple_installed.stdout | default('') != 'purple ' ~ purple_version
+    - not ansible_check_mode
+  vars:
+    purple_asset: "purple-{{ purple_version }}-{{ ansible_facts.architecture }}-unknown-linux-musl.tar.gz"
+    purple_asset_url: "https://github.com/erickochen/purple/releases/download/v{{ purple_version }}/{{ purple_asset }}"
+  block:
+    - name: Create temporary directory
+      ansible.builtin.tempfile:
+        state: directory
+        suffix: _purple
+      register: purple_temp_dir
+
+    - name: Download the release archive
+      ansible.builtin.get_url:
+        url: "{{ purple_asset_url }}"
+        dest: "{{ purple_temp_dir.path }}/{{ purple_asset }}"
+        checksum: "sha256:{{ purple_asset_url }}.sha256"
+        mode: "0644"
+
+    - name: Unpack the release archive
+      ansible.builtin.unarchive:
+        src: "{{ purple_temp_dir.path }}/{{ purple_asset }}"
+        dest: "{{ purple_temp_dir.path }}"
+        remote_src: true
+
+    - name: Install the binary
+      ansible.builtin.copy:
+        src: "{{ purple_temp_dir.path }}/purple"
+        dest: "{{ purple_binary_path }}"
+        remote_src: true
+        owner: root
+        group: root
+        mode: "0755"
+
+  always:
+    - name: Remove temporary directory
+      ansible.builtin.file:
+        path: "{{ purple_temp_dir.path }}"
+        state: absent
+      when: purple_temp_dir.path is defined

@@ -10,8 +10,9 @@
 # not embed these rules; their direct route id 2 stays local to those profiles
 # and does not activate them.
 #
-# The proxy's values come from group_vars/vpn_node/warp.yaml, which the role
-# uses as well - the panel hosts are vpn_node hosts too. The node's xray reaches
+# The proxy's values come from group_vars/all/0_defaults/warp.yaml, which the
+# role uses as well. They are in `all` because a panel host need not be a
+# vpn_node host. The node's xray reaches
 # the proxy by its alias on the internal warp docker network (warp_docker_network).
 
 # <prefix>-<protocol>-<NNN>, as the tags of the chain outbounds are

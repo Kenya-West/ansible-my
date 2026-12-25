@@ -1,14 +1,21 @@
 ---
 # Post-install phase: the credentials only the running panel and its
-# caddy-security portal can give. The pre-install phase is tasks_from: generate.
+# caddy-security portal can give, and the check that the set ones still
+# belong to the live panel. The pre-install phase is tasks_from: generate.
+
+- name: Sign in to the panel as its superadmin
+  ansible.builtin.include_tasks: panel_admin.yml
+
+- name: Find the values the live panel no longer knows
+  ansible.builtin.include_tasks: stale.yml
+  when:
+    - crpc_sync_stale | bool
+    - _crpc_jwt | length > 0
 
 - name: List the panel credentials still missing
   ansible.builtin.include_tasks: pending.yml
   vars:
     _crpc_kinds: [panel_token, caddy_key, caddy_mfa, node_secret]
-
-- name: Sign in to the panel as its superadmin
-  ansible.builtin.include_tasks: panel_admin.yml
 
 - name: Create the missing panel API tokens
   ansible.builtin.include_tasks: panel_tokens.yml

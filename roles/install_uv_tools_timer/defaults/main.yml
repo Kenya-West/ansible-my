@@ -1,0 +1,24 @@
+---
+# defaults file for roles/install_uv_tools_timer
+role_state: present
+
+uv_tools_unit_name: uv-tools-upgrade
+uv_tools_systemd_unit_path: /etc/systemd/system
+# uv tools (packages_python_list) are installed by install_packages_python_concurrent
+# as this user, so the upgrade must run as the same user with its HOME.
+uv_tools_user: "{{ standard_user }}"
+uv_tools_home: "/home/{{ uv_tools_user }}"
+# uv is installed per user by install_packages_python_concurrent with the
+# standalone installer, which supports `uv self update`.
+uv_tools_binary_path: "{{ uv_tools_home }}/.local/bin/uv"
+# Run `uv self update` before upgrading the tools. A failed self-update (e.g. a
+# GitHub API rate limit) is logged but does not stop the tool upgrade.
+uv_tools_self_update: true
+uv_tools_calendar: "Sat *-*-* 04:00:00"
+uv_tools_randomized_delay: "2h"
+uv_tools_timeout: "1h"
+# Extra raw arguments appended to `uv tool upgrade --all`.
+uv_tools_extra_args: []
+
+# Install and enable the timer; false installs the units but keeps the timer stopped.
+uv_tools_enabled: true

@@ -4,7 +4,7 @@
 # never happen.
 
 # Step 0: Connect as the bootstrap user (e.g. root + password) if one was given
-- hosts: all
+- hosts: all:!opt_in_skipped
   gather_facts: false
   tasks:
     - name: Use bootstrap user for the initial connection
@@ -18,7 +18,7 @@
 
 # Switch to standard_user + key before password auth gets disabled, so a broken
 # key fails here while root/password still works
-- hosts: all
+- hosts: all:!opt_in_skipped
   gather_facts: false
   tasks:
     - name: Switch connection to the standard user
@@ -42,7 +42,7 @@
 - import_playbook: ../maintenance/reboot.yaml
 
 # Delay for reconnection
-- hosts: all
+- hosts: all:!opt_in_skipped
   gather_facts: false
   tasks:
     - name: Wait for system to reconnect
@@ -61,9 +61,11 @@
 - import_playbook: ../base/packages_deb.yaml
 - import_playbook: ../base/python_mirrors.yaml
 - import_playbook: ../base/packages_python_concurrent.yaml
+- import_playbook: ../base/uv_tools_timer.yaml
 - import_playbook: ../base/docker.yaml
 - import_playbook: ../base/docker_mirrors.yaml
 - import_playbook: ../base/docker_prune_timer.yaml
+- import_playbook: ../base/eget_packages_timer.yaml
 - import_playbook: ../base/topgrade_timer.yaml
 - import_playbook: ../base/unattended_upgrades.yaml
 - import_playbook: ../base/ohmyposh.yaml

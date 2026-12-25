@@ -9,6 +9,7 @@
 #   * tag `group:<group>` puts it into <group> in every environment it is in,
 #     tag `group:<group>@<env>` only in <env>;
 #   * `web` is computed: vpn_node, web_private and explicit group:web hosts;
+#   * a host tagged `opt-in` is left out of its groups unless --limit names it;
 #   * local_context_data.ansible.{ansible_host,ansible_connection,ansible_port,
 #     ansible_become,ansible_become_exe} become the host variables of the same
 #     name (ansible_host there wins over the primary IPv4).

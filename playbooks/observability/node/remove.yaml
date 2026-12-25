@@ -1,6 +1,6 @@
 ---
 - name: Remove VPN directories and project (WARNING - This will remove data files, too!)
-  hosts: all
+  hosts: all:!opt_in_skipped
   become: true
   become_user: analytics_node
 

@@ -4,8 +4,27 @@ configure_remnawave_panel_credentials
 Fills the credentials of a Remnawave panel host (`vpn_server_remnawave`)
 that are still missing from its `host_vars/`, and writes them back there.
 A variable counts as missing when it is undefined, empty or an
-`<angle bracket>` placeholder. Values that are already set are verified,
-never replaced.
+`<angle bracket>` placeholder. Values that are already set are checked
+against the live panel (`crpc_sync_stale`, on by default), so a recreated
+panel is brought back in line with host_vars:
+
+| Set value the live panel no longer knows | What happens |
+| --- | --- |
+| Panel API token (its `uuid` claim is not among `GET /api/tokens`) | replaced: a new token, written back |
+| Node `SECRET_KEY` made by another panel (another CA or JWT key) | replaced from `GET /api/keygen` |
+| caddy API key missing from `users.json` | added to the portal again as it is |
+| `service_user_id` with no panel user | the user is created with that UUID |
+| Portal admin username, password, email or TOTP secret | `users.json` is set to host_vars |
+
+REALITY keys and a service user carrying another UUID are never replaced:
+the first changes every client, the second stops the run.
+
+The services that use the panel are listed in
+`inventory/group_vars/vpn_server_remnawave/api_consumers.yaml`
+(`vpn_server_remnawave_api_consumers`): the subscription page, the mini app
+and each bot, with the variable or list item key of their panel token, caddy
+key and generated secrets. Their catalog entries are built from that list
+(`crpc_consumer_catalog`); a new bot only needs an entry there.
 
 `playbooks/anti_censorship/server/remna.yaml` runs it in two phases (tag
 `credentials`, also part of `update_config_hard`):
@@ -19,6 +38,8 @@ never replaced.
    the `postgres` user gets the new password through `psql`, so the volume does
    not have to be wiped.
 2. **`main`**, once the stack runs:
+   - **Stale values** (`tasks/stale.yml`, before anything is filled): see
+     the table above.
    - **Superadmin**: registered on a fresh panel (`POST /api/auth/register`),
      signed in on any other. The calls go to `http://127.0.0.1:3000` on the
      host, past caddy-security, with `X-Forwarded-For` and
@@ -27,11 +48,11 @@ never replaced.
      `docker exec -it remnawave remnawave` → *Reset superadmin*.
    - **Panel API tokens**, one per consumer (the admin session token works
      only with `X-Remnawave-Client-Type: browser`): Ansible, the subscription page,
-     the mini app, each configured bot. A token's value is shown only when it
+     the mini app, each configured bot (`vpn_server_remnawave_api_consumers`). A token's value is shown only when it
      is created, so a token of the same name whose value the inventory lost is
      deleted and created again.
    - **Node `SECRET_KEY`** (`GET /api/keygen`).
-   - **caddy-security portal**: the admin's username and password are brought
+   - **caddy-security portal**: the admin's username, password and email are brought
      in line with host_vars (`AUTHP_ADMIN_*` seeds the admin only while there is
      none). The missing API keys are added to `users.json` the way the portal
      stores them (go-authcrunch 1.0.x): 72 alphanumeric characters, the first
@@ -76,7 +97,10 @@ in.
        `vpn_server_remnawave_service_user_name` (`chain` when empty, then
        written back too). Created when the panel has no such user: unlimited,
        expiring 2099, tagged `SERVICE_ACCOUNTS`, in every internal squad the
-       panel has at that point.
+       panel has at that point. When `service_user_id` is set and the panel
+       has no such user, it is created with that UUID (`POST /api/users` with
+       `vlessUuid`), so the nodes' chain outbounds keep working; a user with
+       another UUID stops the run.
 
      The `remnawave_generate_*` playbooks run it too, before they build their
      model. In check mode it writes and creates nothing and goes on with what
@@ -84,7 +108,9 @@ in.
      real run makes).
 
 Bot entries (`vpn_server_remnawave_tgbot_*_settings` items) are handled
-only once the item's `bot_token` is real.
+only once the item's `bot_token` is real (`requires` in the consumer list).
+
+Tests: `python3 -m unittest discover -s roles/configure_remnawave_panel_credentials/tests`.
 
 Afterwards, redeploy whatever uses the new values: the subscription page,
 mini app and bot playbooks, and the nodes (for `SECRET_KEY`).
@@ -108,6 +134,8 @@ Variables
 | Variable | Default | Description |
 | --- | --- | --- |
 | `crpc_catalog` | see `defaults/main.yml` | The credentials: variable, kind (`default`, `generated`, `panel_token`, `caddy_key`, `caddy_mfa`, `node_secret`, `reality_keys`, `reality_password`, `service_user`) and how to make it. |
+| `crpc_consumers` | `vpn_server_remnawave_api_consumers` | The services that use the panel; see `crpc_consumer_catalog` in `filter_plugins/crpc.py`. |
+| `crpc_sync_stale` | `true` | Replace or re-add set values the live panel no longer knows. |
 | `crpc_skip_vars` | `[]` | Catalog variables to leave alone on this host. |
 | `crpc_renew_kinds` | `[]` | Kinds to issue again even when set. |
 | `crpc_mfa_label` / `crpc_mfa_issuer` | `AUTHP:<email>` / `AUTHP` | Label and issuer of the otpauth URI. |

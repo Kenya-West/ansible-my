@@ -1,0 +1,47 @@
+---
+- name: Reconcile Purple sync service and timer
+  ansible.builtin.include_role:
+    name: kwtoolset/systemd_timer
+  vars:
+    systemd_timer_state: "{{ role_state }}"
+    systemd_timer_units:
+      - name: "{{ purple_unit_name }}"
+        type: service
+        scope: system
+        user: root
+        path: "{{ purple_systemd_unit_path }}"
+        manage_state: false
+        enabled: false
+        Unit:
+          Description: "Sync hosts of Purple's providers to the SSH config of {{ purple_user }}"
+          Documentation: "https://github.com/erickochen/purple"
+          Wants: network-online.target
+          After: network-online.target
+          ConditionPathExists: "{{ purple_binary_path }}"
+        Service:
+          Type: oneshot
+          SyslogIdentifier: "{{ purple_unit_name }}"
+          User: "{{ purple_user }}"
+          Environment:
+            - "HOME={{ purple_home }}"
+          ExecStart: "{{ purple_sync_command | map('quote') | join(' ') }}"
+          # Runs only after a successful sync; a failed copy fails the unit
+          ExecStartPost: "{{ [purple_windows_copy_command | map('quote') | join(' ')] if purple_windows_user else [] }}"
+          TimeoutStartSec: "{{ purple_timeout }}"
+      - name: "{{ purple_unit_name }}"
+        type: timer
+        scope: system
+        user: root
+        path: "{{ purple_systemd_unit_path }}"
+        enabled: "{{ purple_enabled | bool }}"
+        state: "{{ 'started' if purple_enabled | bool else 'stopped' }}"
+        Unit:
+          Description: "Schedule the Purple host sync"
+          Documentation: "https://github.com/erickochen/purple"
+        Timer:
+          Unit: "{{ purple_unit_name }}.service"
+          OnCalendar: "{{ purple_calendar }}"
+          RandomizedDelaySec: "{{ purple_randomized_delay }}"
+          Persistent: "true"
+        Install:
+          WantedBy: timers.target

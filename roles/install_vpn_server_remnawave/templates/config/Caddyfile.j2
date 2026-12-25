@@ -31,6 +31,8 @@
 
 		authentication portal remnawaveportal {
 			crypto default token lifetime {$AUTH_TOKEN_LIFETIME}
+			crypto key sign-verify {$AUTH_SIGN_KEY}
+			cookie lifetime {$AUTH_TOKEN_LIFETIME}
 			enable identity store localdb
 			cookie domain {$REMNAWAVE_PANEL_DOMAIN}
 			ui {
@@ -50,6 +52,7 @@
 
 		authorization policy panelpolicy {
 			set auth url /restricted
+			crypto key verify {$AUTH_SIGN_KEY}
 			allow roles authp/admin
 			with api key auth portal remnawaveportal realm local
 			acl rule {
