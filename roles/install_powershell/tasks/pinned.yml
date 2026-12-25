@@ -93,6 +93,14 @@
     name: powershell
     selection: hold
 
+# `deb-get upgrade` (run daily by topgrade) ignores holds: it would download the
+# latest release and fail on the held package. It only upgrades listed packages.
+- name: Remove PowerShell from the packages deb-get upgrades
+  ansible.builtin.lineinfile:
+    path: /etc/deb-get/installed
+    regexp: '^powershell '
+    state: absent
+
 - name: Run the installed PowerShell
   ansible.builtin.command:
     argv:

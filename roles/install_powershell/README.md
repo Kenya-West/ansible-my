@@ -7,7 +7,9 @@ holds the package and checks that `pwsh` runs. On every other host it does
 nothing, and `deb-get` installs the latest release as before.
 
 It also adds `powershell` to `packages_deb_skip_list`, so `install_packages_deb`
-later in the same run leaves the pinned package alone.
+later in the same run leaves the pinned package alone, and removes it from
+`/etc/deb-get/installed`, so the daily `deb-get upgrade` run by topgrade does not
+try to replace the held package.
 
 Role Variables
 --------------
@@ -19,7 +21,8 @@ Role Variables
 
 A held release gets no updates: raise the version to take a newer 7.6 patch.
 To go back to the latest release, set the variable to `""` and run
-`apt-mark unhold powershell` on the host.
+`apt-mark unhold powershell` on the host; the next `packages_deb.yaml` run
+installs the latest release and registers it with deb-get again.
 
 Example Playbook
 ----------------

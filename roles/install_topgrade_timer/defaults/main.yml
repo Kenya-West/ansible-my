@@ -22,7 +22,7 @@ topgrade_sudo_command: sudo
 # sudo drops DEBIAN_FRONTEND; this sudoers drop-in keeps it for topgrade_user
 topgrade_sudoers_path: /etc/sudoers.d/topgrade
 # Keep apt from stopping at conffile prompts: keep the local file unless the
-# default is untouched.
+# default is untouched. Only used if the `system` step is enabled.
 topgrade_apt_arguments: "-o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold"
 topgrade_calendar: daily
 topgrade_randomized_delay: "2h"
@@ -42,7 +42,12 @@ topgrade_apt_units:
 # compose projects are deployed by Ansible. `uv` (self-update + tools) is owned
 # by install_uv_tools_timer. `self_update` (topgrade >= 18; earlier
 # --no-self-update): topgrade is updated by deb-get. See `topgrade --help`.
+# Keep `deb_get` enabled: it is the only updater of packages_deb_list packages.
+# `system` is the apt upgrade, owned by install_unattended_upgrades (which holds
+# back Docker and reboot-needing packages). With it disabled topgrade calls
+# `deb-get upgrade --dg-only`, so deb-get upgrades only its own packages.
 topgrade_disable_steps:
+  - system
   - containers
   - uv
   - self_update
