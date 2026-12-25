@@ -15,5 +15,7 @@ collections:
   - name: prometheus.prometheus
   - name: devsec.hardening
   - name: kenyawest.remnawave
+  - name: kenyawest.infra_billing
+    version: ">=1.0.0"
   - name: netbox.netbox
     version: ">=3.23.0"

@@ -4,6 +4,7 @@ Controller-only add/adopt workflow for **one** inventory host on its existing
 `analytics_server/infra_billing` host relation. No SSH, Remnawave writes, project
 creation or guessed connector kinds. Missing services can be imported through
 infra-billing's account sync, which may also import balances/payment history.
+Uses `kenyawest.infra_billing.records` (see `roles/requirements.yaml`).
 
 ```sh
 ansible-playbook -i inventory/production.yml \
@@ -39,7 +40,7 @@ Requirements:
   credentials in Vault for first creation. Existing secrets remain in billing.
   Optional `infra_billing` identity blocks in the same catalog declare adoption
   UUIDs, display names and labels when defaults do not match (see
-  [configure_infra_billing](../../configure_infra_billing/README.md#provider-identities)).
+  [collection README](https://github.com/Kenya-West/infra-billing-ansible-collection#catalog)).
   Do not copy environment-specific UUIDs to a fresh billing database.
   Only this host's provider account is reconciled.
 - Default local file `host_vars/<host>/0_all/3_infrastructure.yaml` exists and
