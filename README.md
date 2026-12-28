@@ -398,14 +398,7 @@ The `inventory/group_vars/all/z_common_hosts_secrets/` contains shared variables
 
 `assets`:
 Contains static files and templates that are used by the playbooks. This includes:
-- `hosts-list/common` - a list of files that can be used in playbooks/roles for templating or configuration purposes. Contains files for roles:
-   - `analytics_node`: directory name `analytics-node`;
-   - `analytics_server`: directory name `analytics-server`;
-   - `backup_restic_node`: directory name `backup-restic-node`;
-   - `backup_restic_server`: directory name `backup-restic-server`;
-   - `general_vps_prepare`: directory name `general-machine-prepare`;
-   - `vpn_caddy`: directory name `vpn-caddy` and `web-features-caddy`;
-   - `proxy_client`: directory name `proxy-client`.
+- `hosts-list/common` - files that a role copies to every host it runs on, one directory per project. Only `backup-restic-server` (group `backup_restic_server`) ships files here; the other roles keep theirs in `roles/<role>/templates/`.
 
 You can create your own directories here and use them in your playbooks/roles in this path: `assets/hosts-list/<your-hostname>/`, e.g. `assets/hosts-list/hostname-1/`. All playbooks will pick files up automatically and template them like a `common` ones.
 
