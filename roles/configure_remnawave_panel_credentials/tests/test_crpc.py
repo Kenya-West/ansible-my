@@ -55,6 +55,8 @@ class ConsumerCatalog(unittest.TestCase):
              'requires': 'bot_token', 'kind': 'generated'},
             {'var': 'vpn_server_remnawave_tgbot_bedolaga_settings', 'key': 'web_api_default_token',
              'requires': 'bot_token', 'kind': 'generated'},
+            {'var': 'vpn_server_remnawave_tgbot_bedolaga_settings', 'key': 'postgres_password',
+             'requires': 'bot_token', 'kind': 'generated'},
             {'var': 'vpn_server_remnawave_tgbot_bedolaga_settings', 'key': 'remnawave_api_key',
              'requires': 'bot_token', 'kind': 'panel_token', 'name': 'bedolaga-{label}'},
             {'var': 'vpn_server_remnawave_tgbot_bedolaga_settings', 'key': 'remnawave_caddy_token',

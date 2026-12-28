@@ -129,6 +129,28 @@
     - update_image_soft
     - update_config_hard
 
+- name: Set the database password of this bot instance
+  community.docker.docker_container_exec:
+    container: "{{ vpn_server_remnawave_tgbot_bedolaga_instance_service_name }}-db"
+    command: >-
+      sh -c 'psql -v ON_ERROR_STOP=1 -h /var/run/postgresql
+      -U "$POSTGRES_USER" -d "$POSTGRES_DB"'
+    stdin: |
+      SELECT format('ALTER USER %I PASSWORD %L', current_user, '{{ database_password | replace("'", "''") }}') \gexec
+  vars:
+    database_password: "{{ vpn_server_remnawave_tgbot_bedolaga_settings[current_index].postgres_password | default('', true) }}"
+  register: database_password_result
+  until: database_password_result.rc | default(1) == 0
+  retries: 12
+  delay: 5
+  changed_when: false
+  no_log: true
+  when:
+    - database_password | length > 0
+    - not ansible_check_mode
+  tags:
+    - update_config_hard
+
 - name: Restart containers for this bot instance
   ansible.builtin.include_role:
     name: kwtoolset/compose_restart

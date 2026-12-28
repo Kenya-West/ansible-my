@@ -39,6 +39,7 @@ vpn_server_remnawave_api_consumers:
     generated:
       webhook_secret_token: {length: 64, lower: false, special: false}
       web_api_default_token: {length: 64, lower: false, special: false}
+      postgres_password: {length: 48, special: false}
 
   - name: bedolaga-cabinet
     settings: vpn_server_remnawave_tgbot_bedolaga_cabinet_settings
