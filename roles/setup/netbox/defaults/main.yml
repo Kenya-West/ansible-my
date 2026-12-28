@@ -1,0 +1,38 @@
+---
+# defaults file for roles/setup/netbox
+#
+# What the objects in NetBox look like (tags, colors, roles, clusters, site,
+# groups) is set by the setup_netbox_* defaults of roles/setup/common.
+
+setup_netbox_project_dir: "{{ (role_path ~ '/../../..') | realpath }}"
+
+# The NetBox inventory files, one per environment (its name is the file name).
+# Empty: the *.yml files the play runs with (-i), else the *.yml next to a
+# static file it runs with, else inventory/production.yml. Missing ones are
+# written.
+setup_netbox_inventory_files: []
+
+# The NetBox URL. Empty: the api_endpoint of an inventory file, else asked for.
+setup_netbox_instance_url: ""
+
+# Static INI inventories whose hosts are imported; the environment is the file
+# name. Empty: asked for, when there are any next to the inventory file and
+# setup_netbox_import_ask is true.
+setup_netbox_import_files: []
+setup_netbox_import_ask: true
+
+# The controller. The opt-in tag keeps it out of its groups unless --limit
+# names it. A localhost already in NetBox keeps its groups and variables.
+setup_netbox_localhost: true
+setup_netbox_localhost_groups:
+  - general_vps_prepare
+  - domain_controller
+# ansible_become: group_vars/all turns it on for every host, and the setup
+# playbooks have to run as you.
+setup_netbox_localhost_context:
+  ansible_connection: local
+  ansible_become: false
+
+# Preset answers for the prompts, by prompt id (see vars/prompts/netbox.yml),
+# for unattended runs together with prompting_engine_interactive=false.
+setup_netbox_prompt_answers: {}

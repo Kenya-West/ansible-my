@@ -2,9 +2,9 @@
 # Dynamic inventory of the {{ setup_netbox_inventory_env }} environment, read from NetBox by
 # inventory_plugins/netbox_vars.py: netbox.netbox.nb_inventory that loads
 # group_vars/all/ next to this file first, so the token can be a variable.
-# Rendered by roles/setup/bootstrap from roles/setup/common.
+# Rendered by roles/setup/netbox from roles/setup/common.
 #
-# NetBox conventions (see README.md, "Inventory in NetBox"):
+# NetBox conventions (see README.md, "Inventory"):
 #   * a virtual machine belongs to an environment by the tag `env:<env>`;
 #   * tag `group:<group>` puts it into <group> in every environment it is in,
 #     tag `group:<group>@<env>` only in <env>;

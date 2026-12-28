@@ -1,0 +1,33 @@
+---
+# Settle which inventories the play runs with, and what kind each one is.
+#
+# Sets setup_inventory_sources, a list of {path, env, kind, exists, api_endpoint}:
+#   kind netbox  a config of the netbox_vars / nb_inventory plugin, or a *.yml
+#                that does not exist yet
+#   kind static  an INI file, existing or not
+#   kind other   anything the setup roles cannot add a host to
+# The environment is the file name (inventory/staging.ini -> staging). The
+# system-wide /etc/ansible/hosts, used when no -i is given, is left out.
+
+- name: Read the inventories the play runs with
+  ansible.builtin.set_fact:
+    setup_inventory_sources: >-
+      {%- set out = [] -%}
+      {%- for src in ansible_inventory_sources | default([], true) if src is string and src != '/etc/ansible/hosts' and ',' not in src -%}
+      {%-   set yaml = src is search('\.ya?ml$') -%}
+      {%-   set cfg = (lookup('ansible.builtin.file', src) | from_yaml) if yaml and src is file else {} -%}
+      {%-   set plugin = cfg.plugin | default('') if cfg is mapping else '' -%}
+      {%-   if plugin in ['netbox_vars', 'netbox.netbox.nb_inventory', 'nb_inventory'] or (yaml and src is not exists) -%}
+      {%-     set kind = 'netbox' -%}
+      {%-   elif not yaml and src is not directory -%}
+      {%-     set kind = 'static' -%}
+      {%-   else -%}
+      {%-     set kind = 'other' -%}
+      {%-   endif -%}
+      {%-   set _ = out.append({'path': src, 'env': src | basename | splitext | first, 'kind': kind,
+                                'exists': src is exists,
+                                'api_endpoint': (cfg.api_endpoint | default('')) if cfg is mapping else ''}) -%}
+      {%- endfor -%}
+      {{ out }}
+  delegate_to: localhost
+  run_once: true

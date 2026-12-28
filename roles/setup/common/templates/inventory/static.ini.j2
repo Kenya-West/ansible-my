@@ -1,0 +1,68 @@
+# Static inventory of the {{ setup_static_inventory_env }} environment. Rendered once by
+# roles/setup/bootstrap from roles/setup/common; edit it freely, the setup
+# playbooks only add hosts to it.
+#
+# A host is listed in every group it joins, with its address:
+#   hetzner-de-1 ansible_host=203.0.113.10
+# The user and the privilege escalation of every host come from
+# group_vars/all/, next to this file. Variables of one host other than the
+# connection go to host_vars/<hostname>/.
+#
+# Groups say either what a host runs (web, the Caddy web server) or which
+# job it does (vpn_node, analytics_server...).
+
+# Every host: users, SSH hardening, packages, Docker, shell.
+[general_vps_prepare]
+
+# Hosts whose DNS records are managed (playbooks/dns/*).
+[domain_management]
+
+# VPN hosts: Remnawave node as the frontier web server, Caddy behind it.
+[vpn_node]
+
+# Hosts with exporters, scraped by the analytics server.
+[analytics_node]
+
+# The host with Prometheus, Grafana, VictoriaMetrics...
+[analytics_server]
+
+# The Remnawave panel.
+[vpn_server_remnawave]
+
+# Hosts that back up with Restic, and the Restic REST server.
+[backup_restic_node]
+
+[backup_restic_server]
+
+[matrix_server]
+
+# FRP clients.
+[proxy_client]
+
+[git_sync]
+
+# Private HTTP origins (LAN devices and VPSs reached via private routing or
+# an upstream proxy). Added by playbooks/ansible/node/add_host_private.yaml.
+[web_private]
+
+# Laptops that should keep running when the lid closes.
+[keep_running_on_lid_close]
+
+# Every host running Caddy (playbooks/reverse_proxy/caddy.yaml). Servers are
+# listed here directly, the other hosts come through the child groups. Plays
+# for public hosts only target web:!web_private.
+[web]
+
+[web:children]
+vpn_node
+web_private
+
+# The controller. It stays out of the deployment groups, so that a play without
+# --limit does not change it, and in opt_in_skipped, which plays on every host
+# leave out (hosts: all:!opt_in_skipped). To manage this machine too, move it
+# from opt_in_skipped to general_vps_prepare and the other groups it needs.
+[domain_controller]
+localhost ansible_connection=local ansible_become=false
+
+[opt_in_skipped]
+localhost ansible_connection=local ansible_become=false

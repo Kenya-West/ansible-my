@@ -50,13 +50,15 @@ What the public wizard does
 3. Renders `templates/host/0_all/` of `setup/common` and of this role and, for every group joined that has a
    directory of the same name in `templates/host/`, that directory into
    `host_vars/<hostname>/`.
-4. Adds the host to NetBox (`netbox_add_host` of `setup/common`), in the
-   environments of the NetBox inventories the play runs with: a VM in its
-   provider's cluster and site, `eth0` with `<ip>/32` as primary IPv4, and the
-   tags `env:<env>`, `group:<group>` per group, `provider:`, `country:`,
-   `region:`, `type:vps`. A private host goes into the `Local` cluster; an
-   SSH address that is not an IPv4 address, and its SSH port, are kept in
-   `local_context_data.ansible`.
+4. Adds the host to the inventories the play runs with
+   (`inventory_add_host` of `setup/common`):
+   - NetBox: a VM in its provider's cluster and site, `eth0` with `<ip>/32` as
+     primary IPv4, and the tags `env:<env>`, `group:<group>` per group,
+     `provider:`, `country:`, `region:`, `type:vps`. A private host goes into
+     the `Local` cluster; an SSH address that is not an IPv4 address, and its
+     SSH port, are kept in `local_context_data.ansible`;
+   - a static INI file: a line in the section of each group, with
+     `ansible_host` and, for a private host, `ansible_port`.
 
 Nothing is written when `host_vars/<hostname>/` already exists.
 
@@ -245,7 +247,8 @@ Run it
 
 The play must run against the inventory, with localhost listed in it, so
 that `group_vars/all` (the region matchers) applies to the controller, and
-with `netbox_token` set (a write token).
+with a write token in `netbox_token` when the inventory is NetBox. For a
+static inventory pass `-i inventory/production.ini`.
 
 Unattended, e.g. for a host in Germany:
 

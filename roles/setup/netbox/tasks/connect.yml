@@ -1,0 +1,107 @@
+---
+# Nothing is written before NetBox has accepted the URL and the token.
+
+- name: Settle the inventories in use
+  ansible.builtin.include_role:
+    name: setup/common
+    tasks_from: inventory_context
+
+- name: Settle the inventory files
+  ansible.builtin.set_fact:
+    __setup_netbox_files: >-
+      {{ (setup_netbox_inventory_files
+          or setup_inventory_sources | selectattr('kind', 'equalto', 'netbox') | map(attribute='path') | list
+          or setup_inventory_sources | selectattr('kind', 'equalto', 'static') | map(attribute='path')
+             | map('regex_replace', '\.[^./]+$', '') | map('regex_replace', '$', '.yml') | list
+          or [setup_netbox_project_dir ~ '/inventory/production.yml']) | unique }}
+
+- name: Settle the files next to them
+  ansible.builtin.set_fact:
+    __setup_netbox_token_file: "{{ __setup_netbox_files[0] | dirname }}/group_vars/all/z_common_hosts_secrets/0_all/1_inventory.yaml"
+    __setup_netbox_import_candidates: >-
+      {{ query('ansible.builtin.fileglob', (__setup_netbox_files[0] | dirname) ~ '/*.ini') | sort
+         if setup_netbox_import_ask | bool and setup_netbox_import_files | length == 0 else [] }}
+
+- name: Read what the project knows about NetBox
+  ansible.builtin.set_fact:
+    __setup_netbox_known_url: >-
+      {%- set urls = [setup_netbox_instance_url] -%}
+      {%- for f in __setup_netbox_files + query('ansible.builtin.fileglob', (__setup_netbox_files[0] | dirname) ~ '/*.yml') | sort if f is file -%}
+      {%-   set cfg = lookup('ansible.builtin.file', f) | from_yaml -%}
+      {%-   set _ = urls.append(cfg.api_endpoint | default('') if cfg is mapping else '') -%}
+      {%- endfor -%}
+      {{ urls | select | first | default('') }}
+    # The group_vars are not loaded when the inventory file does not exist yet.
+    __setup_netbox_stored: >-
+      {{ (lookup('ansible.builtin.file', __setup_netbox_token_file) | from_yaml) | default({}, true)
+         if __setup_netbox_token_file is file else {} }}
+  no_log: true
+
+- name: Settle the token the project has
+  ansible.builtin.set_fact:
+    __setup_netbox_known_token: "{{ netbox_token | default(__setup_netbox_stored.netbox_token | default('', true), true) }}"
+  no_log: true
+
+- name: Ask for what is missing
+  ansible.builtin.include_role:
+    name: ansible-prompting-engine
+  vars:
+    prompting_engine_spec_file: "{{ setup_netbox_role_path }}/vars/prompts/netbox.yml"
+    prompting_engine_answers: "{{ setup_netbox_prompt_answers }}"
+  when: >-
+    __setup_netbox_known_url | length == 0 or __setup_netbox_known_token | length == 0
+    or __setup_netbox_import_candidates | length > 0
+
+- name: Settle the URL, the token and the imports
+  ansible.builtin.set_fact:
+    __setup_netbox_url: >-
+      {{ (__setup_netbox_known_url or __setup_netbox_answer_url) | trim | regex_replace('/+(api/?)?$', '') }}
+    __setup_netbox_token: "{{ __setup_netbox_known_token or __setup_netbox_answer_token }}"
+    __setup_netbox_import: >-
+      {{ setup_netbox_import_files
+         or (__setup_netbox_answer_import | default([], true)
+             | map('regex_replace', '^', (__setup_netbox_files[0] | dirname) ~ '/') | list) }}
+  no_log: true
+
+- name: Add the environments of the imported files
+  ansible.builtin.set_fact:
+    __setup_netbox_files: >-
+      {{ (__setup_netbox_files
+          + (__setup_netbox_import | map('basename') | map('splitext') | map('first')
+             | map('regex_replace', '^(.*)$', (__setup_netbox_files[0] | dirname) ~ '/\1.yml') | list)) | unique }}
+  when: __setup_netbox_import | length > 0
+
+- name: Check NetBox before anything is written
+  ansible.builtin.include_role:
+    name: setup/common
+    tasks_from: netbox_preflight
+  vars:
+    setup_netbox_api:
+      url: "{{ __setup_netbox_url }}"
+      token: "{{ __setup_netbox_token }}"
+      validate_certs: "{{ setup_netbox_validate_certs }}"
+
+- name: Ensure {{ __setup_netbox_token_file | dirname }} exists
+  ansible.builtin.file:
+    path: "{{ __setup_netbox_token_file | dirname }}"
+    state: directory
+    mode: "0775"
+
+- name: Keep the NetBox token in {{ __setup_netbox_token_file | basename }}
+  ansible.builtin.copy:
+    dest: "{{ __setup_netbox_token_file }}"
+    content: "{{ __setup_netbox_stored | combine({'netbox_token': __setup_netbox_token}) | to_nice_yaml }}"
+    mode: "0600"
+  no_log: true
+  when: __setup_netbox_stored.netbox_token | default('', true) | length == 0
+
+- name: Write the missing inventory files
+  ansible.builtin.template:
+    src: "{{ setup_netbox_role_path }}/../common/templates/inventory/netbox.yml.j2"
+    dest: "{{ item }}"
+    mode: "0644"
+    force: false
+  vars:
+    setup_netbox_url: "{{ __setup_netbox_url }}"
+    setup_netbox_inventory_env: "{{ item | basename | splitext | first }}"
+  loop: "{{ __setup_netbox_files }}"

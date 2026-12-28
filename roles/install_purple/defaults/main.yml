@@ -46,7 +46,8 @@ purple_netbox_url: >-
 # ansible_port or ansible_host differ get an entry in purple_overrides_path.
 purple_inventory_overrides: true
 # Inventories that must all be loaded, otherwise the overrides of the missing
-# one would be dropped. Empty: every *.yml next to the loaded inventory.
+# one would be dropped. Empty: every environment next to the
+# loaded inventory, <env>.yml or else <env>.ini.
 purple_inventories: []
 
 # WSL: also copy the generated files to the .ssh of this Windows account, for

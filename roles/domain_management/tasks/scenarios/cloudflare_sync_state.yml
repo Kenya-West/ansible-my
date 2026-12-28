@@ -28,7 +28,8 @@
 # Each host's records are tagged with its own environment (`inventory_file`).
 #
 # Safety:
-#   * every `*.yml` (NetBox inventory) of the inventory directory must be loaded (`dns_sync_inventories`);
+#   * every environment of the inventory directory must be loaded, from `<env>.yml` (NetBox) or
+#     else `<env>.ini` (`dns_sync_inventories`);
 #   * each host's `inventory_file` must be the inventory that lists it in
 #     domain_management (a host listed in several files takes the first `-i`);
 #   * the play must cover the whole domain_management group (no --limit, no
@@ -57,8 +58,13 @@
       Not loaded: {{ _missing }}
     quiet: true
   vars:
+    # Every environment: <env>.yml (NetBox), or <env>.ini (static) without one.
+    _netbox: "{{ query('ansible.builtin.fileglob', inventory_dir ~ '/*.yml') }}"
+    _inventories: >-
+      {{ _netbox + (query('ansible.builtin.fileglob', inventory_dir ~ '/*.ini')
+                    | reject('in', _netbox | map('regex_replace', '\.yml$', '.ini') | list) | list) }}
     _expected: >-
-      {{ (dns_sync_inventories | default(query('ansible.builtin.fileglob', inventory_dir ~ '/*.yml'), true))
+      {{ (dns_sync_inventories | default(_inventories, true))
          | map('realpath') | unique | sort }}
     _missing: "{{ _expected | difference(ansible_inventory_sources | map('realpath')) }}"
   run_once: true

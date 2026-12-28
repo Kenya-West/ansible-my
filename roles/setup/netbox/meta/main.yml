@@ -1,0 +1,14 @@
+#SPDX-License-Identifier: MIT-0
+galaxy_info:
+  author: Kenya-West
+  description: >-
+    Initializes NetBox as the inventory of this Ansible project: tags, regions,
+    roles, clusters, site, the controller, and hosts imported from INI files.
+  license: MIT
+  min_ansible_version: '2.19'
+  galaxy_tags:
+    - setup
+    - inventory
+    - netbox
+
+dependencies: []

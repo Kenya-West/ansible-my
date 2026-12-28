@@ -1,0 +1,22 @@
+---
+# Initialize NetBox for the inventory: the tags, regions, roles, clusters and
+# site it is built on, the controller, the inventory file that reads it and,
+# if wanted, the hosts of static INI inventories. Only what is missing is
+# created, so it can be run again. See roles/setup/netbox.
+#
+#   ansible-playbook -i inventory/production.yml playbooks/ansible/netbox/initialize.yaml
+#
+# On a new project step 1 (initial_configure_step1.yaml) does this already.
+
+- name: Initialize the NetBox inventory
+  hosts: localhost
+  become: false
+  gather_facts: false
+  # group_vars/all is loaded even without an inventory file, and its connection
+  # variables refer to the standard user, who may not be known yet.
+  vars:
+    ansible_user: "{{ standard_user | default(lookup('ansible.builtin.env', 'USER'), true) }}"
+    ansible_become: false
+
+  roles:
+    - role: setup/netbox

@@ -4,7 +4,10 @@
     name: ansible-prompting-engine
   vars:
     prompting_engine_spec_file: "{{ setup_bootstrap_role_path }}/vars/prompts/users.yml"
-    prompting_engine_answers: "{{ setup_bootstrap_prompt_answers }}"
+    # The other questionnaires get theirs; an unknown id is refused here.
+    prompting_engine_answers: >-
+      {{ setup_bootstrap_prompt_answers | dict2items
+         | rejectattr('key', 'in', ['inventory_kind', 'netbox_url', 'netbox_token']) | items2dict }}
 
 - name: Read {{ setup_bootstrap_users_file }}
   ansible.builtin.slurp:
@@ -26,6 +29,16 @@
     content: "{{ __setup_bootstrap_users | to_nice_yaml(indent=2) }}"
     mode: "0664"
     backup: true
+
+# A password that exists is kept: the hosts already have it. The group_vars are
+# not loaded when the inventory file does not exist yet.
+- name: Look for a root password written before
+  ansible.builtin.set_fact:
+    root_password: "{{ (lookup('ansible.builtin.file', setup_bootstrap_secrets_file) | from_yaml).root_password }}"
+  no_log: true
+  when:
+    - root_password is not defined
+    - setup_bootstrap_secrets_file is file
 
 - name: Render the initial group_vars
   ansible.builtin.include_role:

@@ -196,7 +196,7 @@ This includes:
 - **Ansible** 2.9+ with required collections
 - **Python** 3.8+
 - **SSH access** to target servers
-- **NetBox** 4.5+ holding the inventory, and an API token (see [Inventory in NetBox](#inventory-in-netbox))
+- An inventory: a **static INI file**, or **NetBox** 4.5+ with an API token (see [Inventory](#inventory))
 - **sudo privileges** on target servers
 
 ### Installation
@@ -214,8 +214,6 @@ Dive into [wiki](https://github.com/Kenya-West/ansible-my/wiki/Preparing-Ansible
 2. **Install Ansible dependencies**:
    ```bash
    ansible-galaxy install -r roles/requirements.yaml
-   # NetBox v2 tokens (nbt_...) need pynetbox 7.6+, for the Python Ansible runs on
-   pip install --user 'pynetbox>=7.6'
    ```
 
 3. **Install development tools** (optional):
@@ -226,11 +224,30 @@ Dive into [wiki](https://github.com/Kenya-West/ansible-my/wiki/Preparing-Ansible
    pipx inject --include-apps ansible-lint ansible
    ```
 
-### Inventory in NetBox
+### Inventory
 
-The hosts and their groups live in [NetBox](https://netboxlabs.com/).
-`inventory/production.yml` and `inventory/staging.yml` (written by step 1 of
-the configuration, not in git) each read one environment through
+The hosts and their groups live in one of two places. Every playbook works with
+both, and the setup wizards add hosts to the one given with `-i`:
+
+| | Static file | [NetBox](https://netboxlabs.com/) |
+| --- | --- | --- |
+| Inventory | `inventory/<env>.ini` | `inventory/<env>.yml` |
+| Needs | nothing | NetBox 4.5+ and a `nbt_...` API token |
+
+Step 1 of the configuration asks which one you want and creates it, on an empty
+NetBox too. To initialize NetBox for an existing project, and import the hosts of
+your INI files:
+
+```bash
+ansible-playbook -i inventory/production.yml playbooks/ansible/netbox/initialize.yaml   # --check shows the plan
+```
+
+See [`roles/setup/netbox`](roles/setup/netbox/README.md).
+
+#### NetBox
+
+`inventory/production.yml` and `inventory/staging.yml` (not in git) each read
+one environment through
 [`inventory_plugins/netbox_vars.py`](inventory_plugins/netbox_vars.py). That
 plugin is `netbox.netbox.nb_inventory` that loads `inventory/group_vars/all/`
 first. Ansible parses an inventory before it loads group_vars, so with the
@@ -268,7 +285,8 @@ The setup wizards (`add_host_initial.yaml`, `add_host_private.yaml`,
 `add_server_initial.yaml`) create the NetBox records themselves; see
 [`roles/setup/common`](roles/setup/common/README.md).
 
-**Opt-in hosts** (tag `opt-in`, e.g. the control machine) stay in the inventory
+**Opt-in hosts** (tag `opt-in`, e.g. the control machine; `[opt_in_skipped]` in a
+static file, where `--limit` does not bring the groups back) stay in the inventory
 and in `all`, so `hosts: localhost` and `delegate_to` work as always, but they
 are taken out of their groups unless `--limit` names them:
 
@@ -298,10 +316,10 @@ Dive into wiki for detailed configuration steps.
 The steps are launchers of the roles under `roles/setup/`; each role's README has the details:
 
 ```bash
-# 1. NetBox inventory file, localhost in NetBox, standard user
-ansible-playbook -i inventory/production.yml playbooks/scenarios/initial_configure_step1.yaml
+# 1. standard user; inventory in NetBox or in a static file (-i inventory/production.ini)
+ansible-playbook -i inventory/production.yml playbooks/ansible/initial_configure_step1.yaml
 # 2. secrets the nodes share, in inventory/group_vars/all/z_common_hosts_secrets
-ansible-playbook -i inventory/production.yml playbooks/scenarios/initial_configure_step2.yaml
+ansible-playbook -i inventory/production.yml playbooks/ansible/initial_configure_step2.yaml
 # 3. a new host: its inventory record and inventory/host_vars/<hostname>/
 ansible-playbook -i inventory/production.yml playbooks/ansible/node/add_host_initial.yaml
 # 4. a new server: its inventory record and inventory/host_vars/<hostname>/ with its own secrets
@@ -352,7 +370,7 @@ Playbooks:
    - `0_start_step_*.yaml`: contains automated steps to run base and bootstrap playbooks, decomposed to smaller steps to make it easier to debug and run;
    - `base/*.yaml`: concise playbooks for basic node setup, like installing packages, configuring shell/profile, and system hardening;
     - `install_vpn_caddy*.yaml`, `install_vpnremna_on_server_*.yaml`, `install_analytics_on_node*.yaml`, `install_analytics_on_server*.yaml`, `install_backup_on_node*.yaml`: playbooks that install specific services on the node and server, like VPN, analytics, and backup;
-   - `scenarios/initial_configure_step1.yaml`, `scenarios/initial_configure_step2.yaml` `ansible/node/add_host_initial.yaml` and `ansible/server/add_server_initial.yaml`: launchers of the roles under `roles/setup/`, which configure this project itself: the inventory file and the standard user, the secrets the nodes share, and a new node or server record with its `host_vars/` (a server's secrets included);
+   - `ansible/initial_configure_step1.yaml`, `ansible/initial_configure_step2.yaml`, `ansible/netbox/initialize.yaml`, `ansible/node/add_host_initial.yaml` and `ansible/server/add_server_initial.yaml`: launchers of the roles under `roles/setup/`, which configure this project itself: the inventory file and the standard user, the secrets the nodes share, and a new node or server record with its `host_vars/` (a server's secrets included);
 
 `inventory/group_vars`:
 - `all/`: Variables applied to all hosts
@@ -459,7 +477,7 @@ It is a standard Ansible project structure with a few customizations to fit the 
 ansible-my/
 ├── *.yaml                        # Playbooks
 ├── action_plugins/               # Python action plugins
-├── inventory/                    # NetBox inventories (production.yml, staging.yml), group_vars, host_vars
+├── inventory/                    # Inventories (<env>.yml for NetBox, <env>.ini static), group_vars, host_vars
 ├── group_vars/                   # Group-specific variables
 ├── host_vars/                    # Host-specific variables
 ├── roles/                        # Ansible custom roles

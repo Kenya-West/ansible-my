@@ -56,60 +56,82 @@ logged.
 | `setup_generate_passwords_special_chars` | `-=+!#$()[]` | Special characters allowed. |
 | `setup_generate_passwords_prefix` | `initial_configure_generated_password_` | Prefix of the facts. |
 
-netbox_context
---------------
+inventory_add_host
+------------------
 
-Settles where NetBox is and which environments a new host joins, from the
-NetBox inventories (`netbox_vars` or `netbox.netbox.nb_inventory` configs) the play runs
-with: `setup_netbox_api` (`url`, `token`, `validate_certs`) and
-`setup_netbox_envs_final`. The environment of an inventory is its file name
-(`inventory/staging.yml` → `env:staging`). Fails when NetBox cannot be
-named or `netbox_token` is unset.
+Adds `setup_inventory_host` to every inventory the play runs with, NetBox or
+static, and reads the inventory again. Used by `setup/node` and
+`setup/server`. Several `-i` of different kinds all get the host.
 
-netbox_add_host
----------------
+```yaml
+- ansible.builtin.include_role:
+    name: setup/common
+    tasks_from: inventory_add_host
+  vars:
+    setup_inventory_host:
+      name: hetzner-de-1
+      groups: [general_vps_prepare, vpn_node]
+      address: 203.0.113.10          # or a DNS name
+      type: vps                      # or local
+      provider: hetzner              # vps only
+      country_code: de               # vps only
+      context: {ansible_port: "22"}  # optional connection variables
+```
 
-Adds a host to NetBox, or new groups to a host already in it, following the
-shape of the existing records. Used by `setup/node`, `setup/server` and
-`setup/bootstrap`. It needs `pynetbox` 7.6 or newer on the controller.
+It sets `setup_inventory_written` for reports, and uses:
 
-- VPS: cluster `<provider>` (found by name, case ignored, else created with
-  type `vps-provider`), site `<cluster> <CC>` (slug `<provider>-<cc>`, region
-  from another site of the same country), role `VPS`.
+- `inventory_context`: `setup_inventory_sources`, the inventories in use with
+  their kind (`netbox`, `static`, `other`) and environment, the file name;
+- `static_add_host`: a line in each section of the INI file, which is backed up
+  first; `vpn_node` and `web_private` are kept children of `web`;
+- `netbox_add_hosts`: see below.
+
+netbox_add_hosts
+----------------
+
+Creates what NetBox misses: the hosts of `setup_netbox_hosts` and, with
+`setup_netbox_structure: true`, the objects every environment uses (see
+[`setup/netbox`](../netbox/README.md)). It reads NetBox once, plans with the
+filters of `filter_plugins/netbox_inventory.py`, shows the plan, and sends one
+bulk request per kind of object. In check mode it stops after the plan.
+
+- VPS: cluster `<provider>` (found by name, case ignored), site
+  `<cluster> <CC>` in the region of its country, role `VPS`.
 - Local machine: cluster `Local`, site `Home`, role `Workstation`.
 - With an address: interface `eth0`, `<address>/32` on it, primary IPv4.
 - Tags: `env:<env>`, `group:<group>`, and for a VPS `provider:`, `country:`,
-  `region:`, `type:vps` (`type:local` otherwise). Missing tags, roles,
-  cluster types, clusters and sites are created; existing ones are left as
-  they are. A host already in NetBox keeps its tags. When it is also in
+  `region:`, `type:vps` (`type:local` otherwise).
+- Existing records are left as they are, except that a virtual machine gets the
+  tags, connection variables and primary address it misses. When it is also in
   environments other than the target ones, its new groups are written as
   `group:<group>@<env>`, so that they apply in the target environments only.
-- Ends with `meta: refresh_inventory`.
+- An address that belongs to another machine stops the run before any write.
 
 | Variable | Default | Description |
 | --- | --- | --- |
-| `setup_netbox_add_host_name` | | The inventory hostname. |
-| `setup_netbox_add_host_groups` | | The groups it joins. |
-| `setup_netbox_add_host_address` | none | Its IPv4 address. |
-| `setup_netbox_add_host_type` | `vps` | `vps` or `local`. |
-| `setup_netbox_add_host_provider` | | VPS: the provider, as in the hostname. |
-| `setup_netbox_add_host_country_code` | | VPS: the two-letter country code. |
-| `setup_netbox_add_host_context` | `{}` | Host variables kept in `local_context_data.ansible` (`ansible_host`, `ansible_port`, `ansible_connection`, `ansible_become`, `ansible_become_exe`), read by the inventory. |
 | `setup_netbox_url` | `api_endpoint` of the NetBox inventory in use | NetBox URL. |
 | `setup_netbox_token` | `netbox_token` | API token with write access. |
 | `setup_netbox_envs` | environments of the NetBox inventories in use | Environments of a new host. |
+| `setup_netbox_groups` | the groups the playbooks target | The `group:` tags of the structure. |
+| `setup_netbox_retries` | `4` | Retries of a request that got no answer. |
 
 The other `setup_netbox_*` defaults name the roles, cluster types, the local
-cluster and site, the interface, and the tag colors.
+cluster and site, the interface, and the tag colors and descriptions. Country
+names are in `vars/countries.yml`.
 
-templates/inventory/netbox.yml.j2
----------------------------------
+The filters have unit tests:
 
-The NetBox inventory of one environment (`setup_netbox_inventory_env`,
-`setup_netbox_url`), written by `setup/bootstrap` as
-`inventory/<env>.yml`. It uses the project's `netbox_vars` inventory plugin
-(`inventory_plugins/`, registered in `ansible.cfg`), so `token` can be
-`{{ netbox_token }}` from `group_vars/all`. See "Inventory in NetBox" in the project README.
+    python3 -m unittest discover -s roles/setup/common/tests
+
+templates/inventory
+-------------------
+
+- `netbox.yml.j2`: the NetBox inventory of one environment, written by
+  `setup/netbox` as `inventory/<env>.yml`. It uses the project's `netbox_vars`
+  inventory plugin (`inventory_plugins/`, registered in `ansible.cfg`), so
+  `token` can be `{{ netbox_token }}` from `group_vars/all`.
+- `static.ini.j2`: the starter INI file, written by `setup/bootstrap` as
+  `inventory/<env>.ini`.
 
 templates/host/0_all
 --------------------

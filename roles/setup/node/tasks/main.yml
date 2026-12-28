@@ -7,8 +7,8 @@
 #   2. prompt.yml    - the questionnaire: hostname parts, address, groups,
 #                      domains;
 #   3. host_vars.yml - host_vars/<hostname>/ rendered from templates/host/;
-#   4. inventory_prepare.yml - the host in NetBox, in every group, in the
-#                              environments of the NetBox inventories in use.
+#   4. inventory_prepare.yml - the host in every group of the inventories the
+#                              play runs with, NetBox or static.
 
 - name: Capture this role's path so nested roles can use it
   ansible.builtin.set_fact:
@@ -45,7 +45,7 @@
   tags:
     - always
 
-- name: Add the host to the NetBox inventory
+- name: Add the host to the inventory
   ansible.builtin.include_tasks: inventory_prepare.yml
   tags:
     - always
@@ -63,7 +63,7 @@
            if not setup_node_private | bool and 'domain_management' not in setup_node_groups
            else 'DNS: ' ~ ('not provisioned (private origin).' if setup_node_private | bool else 'managed through Cloudflare (domain_management).') }}
       - "host_vars: {{ setup_node_host_vars_dir }}/{{ initial_configure_host_hostname }}/"
-      - "NetBox: {{ setup_netbox_api.url }}, environment(s) {{ setup_netbox_envs_final | join(', ') }}."
+      - "Inventory: {{ setup_inventory_written | join('; ') }}."
       - >-
         Review the files, then prepare the host with
         playbooks/profile/bootstrap_{{ 'minimal' if setup_node_private | bool else 'full' }}.yaml

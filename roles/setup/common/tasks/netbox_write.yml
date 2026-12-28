@@ -1,0 +1,40 @@
+---
+# Write setup_netbox_plan (netbox_add_hosts.yml) through the REST API of
+# NetBox, one bulk request per kind of object: the netbox.netbox modules send
+# several requests per object, which takes minutes for a few dozen hosts. The
+# requests are built by filter_plugins/netbox_inventory.py.
+
+- name: Write the objects up to the virtual machines
+  ansible.builtin.include_tasks: netbox_request.yml
+  loop: "{{ setup_netbox_plan | setup_netbox_object_requests(setup_netbox_state) }}"
+  loop_control: &request
+    loop_var: setup_netbox_request
+    label: "{{ setup_netbox_request.label }}"
+
+- name: Forget the answers so far
+  ansible.builtin.set_fact:
+    setup_netbox_written: []
+
+- name: Write the interfaces
+  ansible.builtin.include_tasks: netbox_request.yml
+  loop: "{{ setup_netbox_plan | setup_netbox_interface_requests(setup_netbox_state, setup_netbox_interface) }}"
+  loop_control: *request
+
+- name: Keep the new interfaces
+  ansible.builtin.set_fact:
+    __setup_netbox_new_interfaces: "{{ setup_netbox_written }}"
+    setup_netbox_written: []
+
+- name: Write the addresses
+  ansible.builtin.include_tasks: netbox_request.yml
+  loop: >-
+    {{ setup_netbox_plan | setup_netbox_address_requests(
+         setup_netbox_state, __setup_netbox_new_interfaces, setup_netbox_interface) }}
+  loop_control: *request
+
+- name: Make them the primary addresses
+  ansible.builtin.include_tasks: netbox_request.yml
+  loop: >-
+    {{ setup_netbox_plan | setup_netbox_primary_requests(
+         setup_netbox_state, __setup_netbox_new_interfaces, setup_netbox_written, setup_netbox_interface) }}
+  loop_control: *request

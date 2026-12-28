@@ -1,0 +1,100 @@
+---
+# Create what NetBox misses for the inventory: the hosts of setup_netbox_hosts
+# with everything they refer to and, with setup_netbox_structure, the objects
+# every environment uses. The planning is done by the filter setup_netbox_plan
+# (filter_plugins/netbox_inventory.py); the objects have this shape:
+#
+#   VPS:   cluster <provider> (type vps-provider), site "<cluster> <CC>" in the
+#          region of its country, role VPS, interface eth0 with <address>/32
+#          as primary IPv4, tags env:<env> group:<g> provider:<p> country:<cc>
+#          region:<continent> type:vps
+#   local: cluster Local, site Home, role Workstation, tags env/group/type:local
+#
+# Records that exist are never changed, with one exception: a virtual machine
+# gets the tags and the connection variables it does not have yet. A group goes
+# in as `group:<g>@<env>` when the machine is in other environments too, so
+# that it does not join the group there.
+#
+# Inputs:
+#   setup_netbox_hosts      list of hosts, as setup_inventory_host of
+#                           inventory_add_host.yml, plus:
+#                             envs         its environments, instead of the ones in use
+#                             tags         more tags
+#                             keep_groups  true: a machine already in NetBox
+#                                          only gets its environment tag
+#                           a group may be written `<group>@<env>`
+#   setup_netbox_structure  true: also the objects every environment uses
+#
+# In check mode nothing is written: the plan is shown.
+
+- name: Settle the NetBox API and the environments
+  ansible.builtin.include_tasks: netbox_context.yml
+
+- name: Read what NetBox has
+  ansible.builtin.include_tasks: netbox_state.yml
+
+- name: Load the country names
+  ansible.builtin.include_vars:
+    file: "{{ role_path }}/vars/countries.yml"
+  when: setup_netbox_countries is not defined
+
+- name: Load the region matchers of the project
+  ansible.builtin.include_vars:
+    file: "{{ role_path }}/../../../inventory/group_vars/all/0_defaults/regions.yaml"
+  when: vpn_deployments_country_to_regions_matcher is not defined
+
+- name: Plan the missing objects
+  ansible.builtin.set_fact:
+    setup_netbox_plan: >-
+      {{ setup_netbox_state | setup_netbox_plan(
+           setup_netbox_hosts | default([], true),
+           {'envs': setup_netbox_envs_final, 'groups': setup_netbox_groups,
+            'opt_in_tag': setup_netbox_opt_in_tag, 'tag_colors': setup_netbox_tag_colors,
+            'tag_descriptions': setup_netbox_tag_descriptions, 'role_colors': setup_netbox_role_colors,
+            'countries': setup_netbox_countries,
+            'country_continents': vpn_deployments_country_to_regions_matcher,
+            'region_tag_names': setup_netbox_region_tag_names, 'names': setup_netbox_names,
+            'vps_role': setup_netbox_vps_role, 'vps_cluster_type': setup_netbox_vps_cluster_type,
+            'local_role': setup_netbox_local_role, 'local_cluster': setup_netbox_local_cluster,
+            'local_cluster_type': setup_netbox_local_cluster_type, 'local_site': setup_netbox_local_site},
+           structure=setup_netbox_structure | default(false) | bool) }}
+  delegate_to: localhost
+  run_once: true
+
+- name: Stop on conflicts, before anything is written
+  ansible.builtin.assert:
+    that: setup_netbox_plan.problems | length == 0
+    fail_msg: "{{ setup_netbox_plan.problems }}"
+    quiet: true
+  delegate_to: localhost
+  run_once: true
+
+- name: Show what NetBox misses
+  ansible.builtin.debug:
+    msg: >-
+      {%- set out = [] -%}
+      {%- for kind in ['tags', 'regions', 'roles', 'cluster_types', 'clusters', 'sites'] if setup_netbox_plan[kind] -%}
+      {%-   set _ = out.append(kind | replace('_', ' ') ~ ': ' ~ setup_netbox_plan[kind] | map(attribute='name') | join(', ')) -%}
+      {%- endfor -%}
+      {%- for h in setup_netbox_plan.hosts -%}
+      {%-   set _ = out.append('new host ' ~ h.name ~ ' (' ~ h.cluster ~ ', ' ~ h.site ~ '): ' ~ h.added | join(', ')) -%}
+      {%- endfor -%}
+      {%- for h in setup_netbox_plan.updates -%}
+      {%-   set _ = out.append('host ' ~ h.name ~ ' gets: ' ~ h.added | join(', ')) -%}
+      {%- endfor -%}
+      {%- if setup_netbox_plan.addresses -%}
+      {%-   set _ = out.append('addresses: ' ~ setup_netbox_plan.addresses | map(attribute='name') | join(', ')) -%}
+      {%- endif -%}
+      {%- if setup_netbox_plan.unchanged -%}
+      {%-   set _ = out.append('already complete: ' ~ setup_netbox_plan.unchanged | join(', ')) -%}
+      {%- endif -%}
+      {{ out if out else ['Nothing is missing.'] }}
+  changed_when: ansible_check_mode and setup_netbox_plan.total > 0
+  delegate_to: localhost
+  run_once: true
+
+- name: Create the missing objects
+  ansible.builtin.include_tasks: netbox_write.yml
+  when:
+    - not ansible_check_mode
+    - setup_netbox_plan.total > 0
