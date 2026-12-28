@@ -49,3 +49,24 @@ vpn_server_remnawave_tgbot_bedolaga_settings:
     #   YOOKASSA_ENABLED: true
     #   YOOKASSA_SHOP_ID: ""
     #   YOOKASSA_SECRET_KEY: ""
+
+    # What this bot should contain, applied by remna_tgbot_bedolaga_configure.yaml.
+    # See roles/configure_remnawave_tgbot_bedolaga/README.md for all the keys.
+    # state:
+    #   settings:
+    #     REFERRAL_COMMISSION_PERCENT: 25
+    #   tariffs:
+    #     - name: Standard
+    #       period_prices: {30: 19900, 90: 49900} # days: kopeks
+    #       traffic_limit_gb: 200
+    #       device_limit: 3
+    #   promo_codes:
+    #     - code: WELCOME
+    #       type: balance
+    #       balance_bonus_kopeks: 10000
+
+# The same for every bot of this server. A list in the state of a bot replaces the one here.
+# vpn_server_remnawave_tgbot_bedolaga_state:
+#   promo_groups:
+#     - name: Friends
+#       server_discount_percent: 10

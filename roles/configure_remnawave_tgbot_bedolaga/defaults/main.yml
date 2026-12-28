@@ -1,0 +1,11 @@
+---
+# What every Bedolaga bot of this server should contain. The keys are the state
+# variables of kenyawest.bedolaga.bedolaga without the bedolaga_ prefix. A bot adds
+# or replaces keys with its own `state` in vpn_server_remnawave_tgbot_bedolaga_settings.
+vpn_server_remnawave_tgbot_bedolaga_state: {}
+
+# Address of the bot's API. Resolved per bot, where `current_index` is set.
+configure_remnawave_tgbot_bedolaga_url: "https://{{ vpn_server_remnawave_tgbot_bedolaga_instance_base_url }}"
+
+# Entity types to read afterwards into the fact `bedolaga_entities`, e.g. [tariff, server].
+bedolaga_gather: []

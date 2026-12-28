@@ -17,3 +17,6 @@ collections:
     version: ">=1.0.0"
   - name: netbox.netbox
     version: ">=3.23.0"
+  - name: https://github.com/Kenya-West/bedolaga-ansible-collection.git
+    type: git
+    version: v1.0.0

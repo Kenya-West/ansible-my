@@ -1,0 +1,87 @@
+---
+- name: "Check what is declared for {{ crtb_name }}"
+  ansible.builtin.assert:
+    that: crtb_state | difference(configure_remnawave_tgbot_bedolaga_keys) | length == 0
+    fail_msg: >-
+      Unknown keys in the state of {{ crtb_name }}:
+      {{ crtb_state | difference(configure_remnawave_tgbot_bedolaga_keys) | join(', ') }}.
+      Known keys: {{ configure_remnawave_tgbot_bedolaga_keys | join(', ') }}.
+    quiet: true
+
+- name: "Decide whether to manage {{ crtb_name }}"
+  ansible.builtin.set_fact:
+    crtb_skip_reason: >-
+      {{ 'nothing is declared for it' if crtb_state | length == 0 and bedolaga_gather | length == 0
+         else 'its bot_token is not set' if crtb_bot.bot_token | default('', true) | length == 0
+           or crtb_bot.bot_token.startswith('<')
+         else 'web_api_enabled is off' if not crtb_bot.web_api_enabled | default(false) | bool
+         else '' }}
+
+- name: "Say why {{ crtb_name }} is skipped"
+  ansible.builtin.debug:
+    msg: "{{ crtb_name }} is skipped: {{ crtb_skip_reason }}"
+  when: crtb_skip_reason | length > 0
+
+- name: "Check the credentials of {{ crtb_name }}"
+  ansible.builtin.assert:
+    that:
+      - crtb_bot.web_api_default_token | default('', true) | length > 0
+      - not crtb_cabinet or crtb_bot.admin_ids | default([], true) | length > 0
+    fail_msg: >-
+      {{ crtb_name }} needs web_api_default_token and, when a cabinet is paired with it, at least one of admin_ids.
+    quiet: true
+  when: crtb_skip_reason | length == 0
+
+- name: "Manage {{ crtb_name }}"
+  ansible.builtin.include_role:
+    name: kenyawest.bedolaga.bedolaga
+    apply:
+      delegate_to: localhost
+      become: false
+  when: crtb_skip_reason | length == 0
+  vars:
+    bedolaga_url: "{{ configure_remnawave_tgbot_bedolaga_url }}"
+    bedolaga_api_key: "{{ crtb_bot.web_api_default_token }}"
+    bedolaga_bot_token: "{{ crtb_bot.bot_token if crtb_cabinet else '' }}"
+    bedolaga_admin_telegram_id: "{{ crtb_bot.admin_ids | first if crtb_cabinet else '' }}"
+    bedolaga_settings: "{{ crtb_state.get('settings') or {} }}"
+    bedolaga_settings_absent: "{{ crtb_state.get('settings_absent') or [] }}"
+    bedolaga_promo_groups: "{{ crtb_state.get('promo_groups') or [] }}"
+    bedolaga_servers: "{{ crtb_state.get('servers') or [] }}"
+    bedolaga_tariffs: "{{ crtb_state.get('tariffs') or [] }}"
+    bedolaga_payment_methods: "{{ crtb_state.get('payment_methods') or [] }}"
+    bedolaga_promo_codes: "{{ crtb_state.get('promo_codes') or [] }}"
+    bedolaga_promo_offer_templates: "{{ crtb_state.get('promo_offer_templates') or [] }}"
+    bedolaga_coupon_batches: "{{ crtb_state.get('coupon_batches') or [] }}"
+    bedolaga_landings: "{{ crtb_state.get('landings') or [] }}"
+    bedolaga_referral_program: "{{ crtb_state.get('referral_program') or {} }}"
+    bedolaga_referral_levels: "{{ crtb_state.get('referral_levels') or [] }}"
+    bedolaga_referral_contests: "{{ crtb_state.get('referral_contests') or [] }}"
+    bedolaga_users: "{{ crtb_state.get('users') or [] }}"
+    bedolaga_campaigns: "{{ crtb_state.get('campaigns') or [] }}"
+    bedolaga_wheel: "{{ crtb_state.get('wheel') or {} }}"
+    bedolaga_wheel_prizes: "{{ crtb_state.get('wheel_prizes') or [] }}"
+    bedolaga_contest_templates: "{{ crtb_state.get('contest_templates') or [] }}"
+    bedolaga_menu_layout: "{{ crtb_state.get('menu_layout') or {} }}"
+    bedolaga_main_menu_buttons: "{{ crtb_state.get('main_menu_buttons') or [] }}"
+    bedolaga_user_messages: "{{ crtb_state.get('user_messages') or [] }}"
+    bedolaga_welcome_texts: "{{ crtb_state.get('welcome_texts') or [] }}"
+    bedolaga_pinned_messages: "{{ crtb_state.get('pinned_messages') or [] }}"
+    bedolaga_legal_pages: "{{ crtb_state.get('legal_pages') or [] }}"
+    bedolaga_faq_pages: "{{ crtb_state.get('faq_pages') or [] }}"
+    bedolaga_polls: "{{ crtb_state.get('polls') or [] }}"
+    bedolaga_cabinet_menu: "{{ crtb_state.get('cabinet_menu') or [] }}"
+    bedolaga_branding: "{{ crtb_state.get('branding') or {} }}"
+    bedolaga_info_pages: "{{ crtb_state.get('info_pages') or [] }}"
+    bedolaga_news_categories: "{{ crtb_state.get('news_categories') or [] }}"
+    bedolaga_news_tags: "{{ crtb_state.get('news_tags') or [] }}"
+    bedolaga_news_articles: "{{ crtb_state.get('news_articles') or [] }}"
+    bedolaga_email_templates: "{{ crtb_state.get('email_templates') or [] }}"
+    bedolaga_user_reminders: "{{ crtb_state.get('user_reminders') or [] }}"
+    bedolaga_grace_access: "{{ crtb_state.get('grace_access') or {} }}"
+    bedolaga_ticket_settings: "{{ crtb_state.get('ticket_settings') or {} }}"
+    bedolaga_required_channels: "{{ crtb_state.get('required_channels') or [] }}"
+    bedolaga_roles: "{{ crtb_state.get('roles') or [] }}"
+    bedolaga_role_assignments: "{{ crtb_state.get('role_assignments') or [] }}"
+    bedolaga_access_policies: "{{ crtb_state.get('access_policies') or [] }}"
+    bedolaga_webhooks: "{{ crtb_state.get('webhooks') or [] }}"
