@@ -1,41 +1,34 @@
 ---
 # defaults file for roles/setup/bootstrap
 
-# Where the inventory lives. When the play runs against a NetBox inventory
-# (-i inventory/production.yml) its directory and file are used; otherwise the
-# project's inventory/production.yml is created, pointing to the NetBox URL
-# asked for. Its environment (the env:<name> tag it reads) is its file name.
+# Where the inventory lives: the directory of the inventory the play runs with
+# (-i), whether that file exists yet or not, else inventory/ of the project.
 setup_bootstrap_project_dir: "{{ (role_path ~ '/../../..') | realpath }}"
-setup_bootstrap_inventory_dir: "{{ inventory_dir | default(setup_bootstrap_project_dir ~ '/inventory', true) }}"
-setup_bootstrap_inventory_file: >-
-  {{ (inventory_file if inventory_file | default('', true) is search('\.ya?ml$') else '')
-     | default(setup_bootstrap_inventory_dir ~ '/production.yml', true) }}
-setup_bootstrap_inventory_env: "{{ setup_bootstrap_inventory_file | basename | splitext | first }}"
-# The NetBox URL; asked for when the inventory file does not exist yet.
-setup_bootstrap_netbox_url: ""
-# Where the NetBox API token is kept, as netbox_token; asked for when
-# netbox_token is not set. The inventory reads it from there.
-setup_bootstrap_netbox_token_file: "{{ setup_bootstrap_inventory_dir }}/group_vars/all/z_common_hosts_secrets/0_all/1_inventory.yaml"
+setup_bootstrap_inventory_dir: >-
+  {{ inventory_dir | default(
+       ansible_inventory_sources | default([], true) | reject('equalto', '/etc/ansible/hosts') | reject('search', ',')
+       | map('dirname') | first | default(setup_bootstrap_project_dir ~ '/inventory'), true) }}
 
-# The controller in NetBox.
-setup_bootstrap_localhost_name: localhost
-# Groups localhost joins in NetBox, so that the controller itself can be a
-# target of the playbooks.
-setup_bootstrap_localhost_sections:
-  - general_vps_prepare
-  - vpn_node
-  - analytics_node
-  - analytics_server
-  - proxy_client
-  - backup_restic_server
-  - backup_restic_node
-# Its host variables, kept in local_context_data.ansible of the localhost VM.
-setup_bootstrap_localhost_context:
+# What a missing inventory file becomes: netbox or static. Empty: asked for,
+# with the extension of the file given with -i as the default (.yml netbox,
+# .ini static).
+setup_bootstrap_inventory_kind: ""
+
+# The controller in a static file that exists and does not list it; a new file
+# has it already (setup/common, templates/inventory/static.ini.j2). In NetBox:
+# setup_netbox_localhost_* of setup/netbox.
+setup_bootstrap_static_localhost_groups:
+  - domain_controller
+  - opt_in_skipped
+setup_bootstrap_static_localhost_context:
   ansible_connection: local
   ansible_become: false
 
 # The group_vars file whose first user gets the name entered at the prompt.
 setup_bootstrap_users_file: "{{ setup_bootstrap_inventory_dir }}/group_vars/general_vps_prepare/users.yaml"
+
+# Where the tree below puts root_password.
+setup_bootstrap_secrets_file: "{{ setup_bootstrap_inventory_dir }}/group_vars/all/z_common_hosts_secrets/1_general_vps_prepare/user.yaml"
 
 # Trees rendered once the username is known: sources relative to this role's
 # templates/ directory, destinations to the inventory directory.
@@ -43,6 +36,7 @@ setup_bootstrap_render:
   - src: group_vars_initial/all/z_common_hosts_secrets
     dest: group_vars/all/z_common_hosts_secrets
 
-# Preset answers for the prompts, by prompt id (see vars/prompts/users.yml),
+# Preset answers for the prompts, by prompt id (see vars/prompts/ here and in
+# setup/netbox),
 # for unattended runs together with prompting_engine_interactive=false.
 setup_bootstrap_prompt_answers: {}

@@ -1,0 +1,63 @@
+---
+# Add a host to the inventories the play runs with, whatever their kind: a
+# NetBox inventory gets the records (netbox_add_hosts.yml), a static INI file
+# the lines (static_add_host.yml). The one entry point of setup/node and
+# setup/server.
+#
+# Input:
+#   setup_inventory_host             mapping:
+#     name                 the inventory hostname
+#     groups               the groups it joins
+#     address              optional IPv4 address or DNS name
+#     type                 vps (default) | local
+#     provider             vps: provider, as in the hostname
+#     country_code         vps: two-letter country code
+#     context              optional connection variables (ansible_port, ...)
+#   setup_inventory_refresh          read the inventory again afterwards (true)
+#
+# Sets setup_inventory_written, what was written to, for reports.
+
+- name: Settle the inventories in use
+  ansible.builtin.include_tasks: inventory_context.yml
+
+- name: Check that the host can be added to an inventory
+  ansible.builtin.assert:
+    that:
+      - __setup_inventory_netbox or __setup_inventory_static
+      - setup_inventory_sources | selectattr('kind', 'equalto', 'other') | length == 0
+    fail_msg: >-
+      Run the play with a NetBox inventory (-i inventory/production.yml) or a
+      static INI file (-i inventory/production.ini); hosts cannot be added to
+      {{ setup_inventory_sources | selectattr('kind', 'equalto', 'other') | map(attribute='path') | join(', ') | default('no inventory', true) }}.
+    quiet: true
+  vars: &kinds
+    __setup_inventory_netbox: >-
+      {{ setup_inventory_sources | selectattr('kind', 'equalto', 'netbox') | length > 0
+         or (setup_netbox_url | default('', true) | length > 0 and setup_netbox_envs | default([], true) | length > 0) }}
+    __setup_inventory_static: "{{ setup_inventory_sources | selectattr('kind', 'equalto', 'static') | length > 0 }}"
+  delegate_to: localhost
+  run_once: true
+
+- name: Add {{ setup_inventory_host.name }} to NetBox
+  ansible.builtin.include_tasks: netbox_add_hosts.yml
+  vars:
+    <<: *kinds
+    setup_netbox_hosts: "{{ [setup_inventory_host] }}"
+  when: __setup_inventory_netbox
+
+- name: Add {{ setup_inventory_host.name }} to the static inventory
+  ansible.builtin.include_tasks: static_add_host.yml
+  vars: *kinds
+  when: __setup_inventory_static
+
+- name: Note what was written
+  ansible.builtin.set_fact:
+    setup_inventory_written: >-
+      {{ (['NetBox ' ~ setup_netbox_api.url ~ ', environment(s) ' ~ setup_netbox_envs_final | join(', ')]
+          if __setup_inventory_netbox else [])
+         + (setup_inventory_sources | selectattr('kind', 'equalto', 'static') | map(attribute='path') | list) }}
+  vars: *kinds
+
+- name: Read the inventory again, with the new host
+  ansible.builtin.meta: refresh_inventory
+  when: setup_inventory_refresh | default(true) | bool

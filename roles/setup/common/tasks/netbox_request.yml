@@ -1,0 +1,43 @@
+---
+# Send setup_netbox_request, {label, method, path, body}: a bulk request, which
+# NetBox applies completely or not at all. The records it returns are added to
+# setup_netbox_written. Only a request that got no answer is sent again.
+
+- name: Write the {{ setup_netbox_request.label }} to NetBox ({{ setup_netbox_request.body | length }})
+  ansible.builtin.uri:
+    url: "{{ setup_netbox_api.url }}/api/{{ setup_netbox_request.path }}/"
+    method: "{{ setup_netbox_request.method }}"
+    headers:
+      Authorization: "{{ 'Bearer' if setup_netbox_api.token is match('nbt_') else 'Token' }} {{ setup_netbox_api.token }}"
+      Accept: application/json
+    body_format: json
+    body: "{{ setup_netbox_request.body }}"
+    return_content: true
+    validate_certs: "{{ setup_netbox_api.validate_certs }}"
+    timeout: 120
+  register: __setup_netbox_answer
+  until: __setup_netbox_answer.status | default(-1) != -1
+  retries: "{{ setup_netbox_retries }}"
+  delay: 2
+  changed_when: __setup_netbox_answer.status | default(-1) in [200, 201]
+  failed_when: false
+  no_log: true
+  delegate_to: localhost
+  run_once: true
+
+- name: Check that NetBox took the {{ setup_netbox_request.label }}
+  ansible.builtin.assert:
+    that: __setup_netbox_answer.status | default(-1) in [200, 201]
+    fail_msg: >-
+      NetBox did not write the {{ setup_netbox_request.label }}: HTTP {{ __setup_netbox_answer.status | default('-') }},
+      {{ __setup_netbox_answer.content | default('', true) or __setup_netbox_answer.msg | default('no answer', true) }}.
+      Earlier objects stay; run the playbook again once this is solved.
+    quiet: true
+  delegate_to: localhost
+  run_once: true
+
+- name: Keep the records
+  ansible.builtin.set_fact:
+    setup_netbox_written: "{{ setup_netbox_written | default([]) + __setup_netbox_answer.json }}"
+  delegate_to: localhost
+  run_once: true

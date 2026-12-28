@@ -83,9 +83,9 @@ read from the inventory that step 2 wrote.
 Run it
 ------
 
-Some templates read group variables of `vpn_node` and the other groups, so
-localhost has to be in those sections of the inventory: step 1 puts it
-there.
+The play runs on localhost, which only needs the variables of
+`group_vars/all`: it does not have to be in the groups whose secrets are
+written.
 
 Unattended:
 
@@ -104,7 +104,7 @@ Role variables
 | --- | --- | --- |
 | `setup_secrets_inventory_dir` | directory of the inventory the play runs with, else `inventory/` of the project | Where `group_vars/` lives. |
 | `setup_secrets_dir` | `group_vars/all/z_common_hosts_secrets` in it | Where the secrets are written. |
-| `setup_secrets_keep_files` | `.gitkeep`, `user.yaml` | Files that do not count as existing secrets. |
+| `setup_secrets_keep_files` | `.gitkeep`, and what step 1 writes: `user.yaml`, `0_connection.yaml`, `1_inventory.yaml` | Files that do not count as existing secrets. |
 | `setup_secrets_template_dir` | `group_vars/all/z_common_hosts_secrets` | The tree rendered, relative to `templates/`. |
 | `setup_secrets_generated_passwords` | 18 entries | The passwords to generate: `name`, optional `length`. |
 | `setup_secrets_password_length` | `50` | Length of a generated password. |

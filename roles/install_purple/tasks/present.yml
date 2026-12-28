@@ -26,8 +26,13 @@
       require other files, or purple_inventory_overrides to false.
     quiet: true
   vars:
+    # Every environment: <env>.yml (NetBox), or <env>.ini (static) without one.
+    _netbox: "{{ query('ansible.builtin.fileglob', inventory_dir ~ '/*.yml') }}"
+    _inventories: >-
+      {{ _netbox + (query('ansible.builtin.fileglob', inventory_dir ~ '/*.ini')
+                    | reject('in', _netbox | map('regex_replace', '\.yml$', '.ini') | list) | list) }}
     purple_missing: >-
-      {{ (purple_inventories | default(query('ansible.builtin.fileglob', inventory_dir ~ '/*.yml'), true))
+      {{ (purple_inventories | default(_inventories, true))
          | map('realpath') | difference(ansible_inventory_sources | map('realpath')) }}
   when: purple_inventory_overrides | bool
 

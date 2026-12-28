@@ -1,0 +1,43 @@
+---
+# Questionnaire of roles/setup/netbox, run by the ansible-prompting-engine role
+# when something is not known yet.
+settings:
+  intro: |-
+    Inventory in NetBox: {{ __setup_netbox_files | map('basename') | join(', ') }} reads the virtual machines
+    tagged env:<file name> from it. The API token is kept as netbox_token in
+    {{ __setup_netbox_token_file | relpath(setup_netbox_project_dir) }} (git-ignored).
+    Press Enter to accept a default; Ctrl+C, then A, aborts.
+
+prompts:
+  - id: netbox_url
+    var: __setup_netbox_answer_url
+    prompt: NetBox URL
+    help: The base URL of NetBox, without /api, e.g. https://netbox.example.com.
+    default: "{{ lookup('ansible.builtin.env', 'NETBOX_API') }}"
+    when: __setup_netbox_known_url | length == 0
+    validate:
+      - pattern: '^https?://[^/\s]+(/[^\s]*)?$'
+        msg: "'{{ answer }}' is not an http(s) URL."
+
+  - id: netbox_token
+    var: __setup_netbox_answer_token
+    prompt: NetBox API token
+    help: >-
+      A NetBox v2 API token with write access (Admin > API Tokens); it looks
+      like nbt_xxxx.yyyy.
+    secret: true
+    when: __setup_netbox_known_token | length == 0
+    validate:
+      - min_length: 20
+
+  - id: import_files
+    var: __setup_netbox_answer_import
+    prompt: Static inventories whose hosts are imported into NetBox
+    help: >-
+      The file name is the environment. The files are only read. Enter imports
+      none.
+    type: multichoice
+    choices: "{{ __setup_netbox_import_candidates | map('basename') | list }}"
+    required: false
+    default: []
+    when: __setup_netbox_import_candidates | length > 0

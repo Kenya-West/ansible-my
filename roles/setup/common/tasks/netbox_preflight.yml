@@ -1,0 +1,42 @@
+---
+# Check that NetBox can be used: the URL is a NetBox recent enough, and it
+# accepts the token. Needs setup_netbox_api (netbox_context.yml).
+
+- name: Ask NetBox for its version
+  ansible.builtin.uri:
+    url: "{{ setup_netbox_api.url }}/api/status/"
+    headers:
+      Authorization: "{{ 'Bearer' if setup_netbox_api.token is match('nbt_') else 'Token' }} {{ setup_netbox_api.token }}"
+      Accept: application/json
+    validate_certs: "{{ setup_netbox_api.validate_certs }}"
+    status_code: [200, 401, 403, 404]
+    timeout: 60
+  register: __setup_netbox_status
+  until: __setup_netbox_status is not failed
+  retries: "{{ setup_netbox_retries }}"
+  delay: 2
+  failed_when: false
+  no_log: true
+  check_mode: false
+  delegate_to: localhost
+  run_once: true
+
+- name: Check that NetBox answers, accepts the token and is recent enough
+  ansible.builtin.assert:
+    that: __problem | default('', true) | length == 0
+    fail_msg: "{{ __problem | default('', true) }}"
+    quiet: true
+  vars:
+    __version: "{{ (__setup_netbox_status.json | default({}, true))['netbox-version'] | default('') }}"
+    __problem: >-
+      {%- if __setup_netbox_status.status | default(-1) in [401, 403] -%}
+      {{ setup_netbox_api.url }} refuses the API token (HTTP {{ __setup_netbox_status.status }}). Check netbox_token in group_vars/all/z_common_hosts_secrets/0_all/1_inventory.yaml.
+      {%- elif __setup_netbox_status.status | default(-1) not in [200, 404] -%}
+      {{ setup_netbox_api.url }} cannot be reached: {{ __setup_netbox_status.msg | default('no answer') }}
+      {%- elif __version | length == 0 -%}
+      {{ setup_netbox_api.url }} is not a NetBox: /api/status/ gives no NetBox version. Give the base URL, without /api.
+      {%- elif __version is version(setup_netbox_version_min, '<') -%}
+      NetBox {{ __version }} is too old: {{ setup_netbox_version_min }} or newer is needed.
+      {%- endif -%}
+  delegate_to: localhost
+  run_once: true

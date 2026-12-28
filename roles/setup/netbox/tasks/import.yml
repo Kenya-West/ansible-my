@@ -1,0 +1,74 @@
+---
+# Read the hosts of static INI inventories into setup_netbox_imported ({hosts,
+# notes}), for netbox_add_hosts of setup/common. Only connection variables go
+# to NetBox: the notes name every other variable, never its value.
+
+- name: Check that the static inventories exist
+  ansible.builtin.assert:
+    that: item is file
+    fail_msg: "{{ item }} does not exist."
+    quiet: true
+  loop: "{{ __setup_netbox_import }}"
+
+- name: Read the static inventories
+  block:
+    # On its own, away from group_vars/ and host_vars/: only what the INI file
+    # itself says is imported.
+    - name: Create a directory to read them in
+      ansible.builtin.tempfile:
+        state: directory
+        prefix: netbox-import-
+      register: __setup_netbox_tmp
+      check_mode: false
+      changed_when: false
+
+    - name: Copy the static inventories there
+      ansible.builtin.copy:
+        src: "{{ item }}"
+        dest: "{{ __setup_netbox_tmp.path }}/{{ item | basename }}"
+        mode: "0600"
+      loop: "{{ __setup_netbox_import }}"
+      check_mode: false
+      changed_when: false
+      diff: false
+      no_log: true
+
+    - name: Parse the static inventories
+      ansible.builtin.command:
+        argv: [ansible-inventory, -i, "{{ __setup_netbox_tmp.path }}/{{ item | basename }}", --list, --export]
+      environment:
+        ANSIBLE_INVENTORY_UNPARSED_FAILED: "true"
+      loop: "{{ __setup_netbox_import }}"
+      register: __setup_netbox_exports
+      check_mode: false
+      changed_when: false
+      failed_when: false
+      no_log: true
+
+    - name: Check that they were parsed
+      ansible.builtin.assert:
+        that: item.rc == 0
+        fail_msg: "{{ item.item }} cannot be parsed; see ansible-inventory -i {{ item.item }} --graph."
+        quiet: true
+      loop: "{{ __setup_netbox_exports.results }}"
+      loop_control:
+        label: "{{ item.item | basename }}"
+      no_log: "{{ item.rc == 0 }}"
+
+  always:
+    - name: Remove the copies
+      ansible.builtin.file:
+        path: "{{ __setup_netbox_tmp.path }}"
+        state: absent
+      check_mode: false
+      changed_when: false
+      when: __setup_netbox_tmp.path is defined
+
+- name: Settle the hosts to import
+  ansible.builtin.include_role:
+    name: setup/common
+    tasks_from: netbox_import_hosts
+  vars:
+    setup_netbox_exports: >-
+      {{ dict(__setup_netbox_import | map('basename') | map('splitext') | map('first')
+              | zip(__setup_netbox_exports.results | map(attribute='stdout') | map('from_json'))) }}

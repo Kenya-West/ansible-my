@@ -1,0 +1,45 @@
+---
+# Add setup_inventory_host (see inventory_add_host.yml) to the sections of the
+# static INI inventories the play runs with, on the controller. A file is
+# backed up once, before its first change.
+
+- name: Settle the line of {{ setup_inventory_host.name }}
+  ansible.builtin.set_fact:
+    __setup_static_files: "{{ setup_inventory_sources | selectattr('kind', 'equalto', 'static') | map(attribute='path') | list }}"
+    # [first variable, the rest of the line]
+    __setup_static_line: >-
+      {%- set vars = ({'ansible_host': setup_inventory_host.address} if setup_inventory_host.address | default('', true) else {})
+                     | combine(setup_inventory_host.context | default({}, true)) -%}
+      {%- set pairs = [] -%}
+      {%- for k, v in vars.items() -%}{%- set _ = pairs.append(k ~ '=' ~ (v | lower if v is boolean else v)) -%}{%- endfor -%}
+      {{ pairs }}
+  delegate_to: localhost
+  run_once: true
+
+- name: Add {{ setup_inventory_host.name }} to its groups
+  community.general.ini_file:
+    path: "{{ item.0 }}"
+    section: "{{ item.1 }}"
+    option: "{{ setup_inventory_host.name }}{{ ' ' ~ (__setup_static_line | first).split('=')[0] if __setup_static_line | length > 0 else '' }}"
+    value: "{{ (__setup_static_line | join(' ')).split('=', 1)[1] if __setup_static_line | length > 0 else omit }}"
+    allow_no_value: true
+    no_extra_spaces: true
+    backup: "{{ item.1 == setup_inventory_host.groups[0] }}"
+  loop: "{{ __setup_static_files | product(setup_inventory_host.groups) | list }}"
+  loop_control:
+    label: "{{ item.0 | basename }} [{{ item.1 }}]"
+  delegate_to: localhost
+  run_once: true
+
+# The NetBox inventory computes web from these groups; an INI file has to say it.
+- name: Keep the groups that need Caddy children of web
+  community.general.ini_file:
+    path: "{{ item.0 }}"
+    section: web:children
+    option: "{{ item.1 }}"
+    allow_no_value: true
+  loop: "{{ __setup_static_files | product(['vpn_node', 'web_private'] | intersect(setup_inventory_host.groups)) | list }}"
+  loop_control:
+    label: "{{ item.0 | basename }} [web:children] {{ item.1 }}"
+  delegate_to: localhost
+  run_once: true

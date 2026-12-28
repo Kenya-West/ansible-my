@@ -7,9 +7,9 @@ setup_node_project_dir: "{{ (role_path ~ '/../../..') | realpath }}"
 setup_node_inventory_dir: "{{ inventory_dir | default(setup_node_project_dir ~ '/inventory', true) }}"
 setup_node_host_vars_dir: "{{ setup_node_inventory_dir }}/host_vars"
 
-# The host is added to NetBox, in the environments of the NetBox inventories
-# the play runs with (-i inventory/production.yml); see setup_netbox_* in
-# roles/setup/common/defaults/main.yml.
+# The host is added to the inventories the play runs with (-i): NetBox
+# (production.yml) or a static file (production.ini); see setup_netbox_* in
+# roles/setup/common/defaults/main.yml for the former.
 
 # The file of a host that lists its domains; read from every existing host to
 # offer the base domains already in use and to suggest location indexes.

@@ -1,7 +1,7 @@
 ---
 # defaults file for roles/setup/common
 
-# NetBox, the inventory of the project (see netbox_context / netbox_add_host).
+# NetBox, the inventory of the project (see netbox_context / netbox_add_hosts).
 # The URL defaults to the api_endpoint of the NetBox inventory the play runs
 # with; the token is the one the inventory itself reads, netbox_token
 # (group_vars/all/z_common_hosts_secrets/0_all/1_inventory.yaml).
@@ -13,14 +13,51 @@ setup_netbox_validate_certs: true
 # of the NetBox inventories the play runs with (-i inventory/production.yml).
 setup_netbox_envs: []
 
-# Colors of the tags netbox_add_host creates, by prefix (before the colon).
+# The oldest NetBox supported: the first with v2 tokens (nbt_...).
+setup_netbox_version_min: "4.5"
+# Retries of a request; NetBox Cloud drops a connection now and then.
+setup_netbox_retries: 4
+
+# The group:<g> tags of the structure: the groups the playbooks target. A group
+# not listed here works too, its tag is created with the first host in it.
+setup_netbox_groups:
+  - analytics_node
+  - analytics_server
+  - backup_restic_node
+  - backup_restic_server
+  - domain_controller
+  - domain_management
+  - general_vps_prepare
+  - git_sync
+  - keep_running_on_lid_close
+  - matrix_server
+  - proxy_client
+  - vpn_node
+  - vpn_server_remnawave
+  - web
+  - web_private
+
+# The tag that takes a host out of its groups unless --limit names it (option
+# opt_in_tag of inventory_plugins/netbox_vars.py).
+setup_netbox_opt_in_tag: opt-in
+
+# Colors of the tags, by full name or by prefix (before the colon), and the
+# descriptions of those that have a fixed one.
 setup_netbox_tag_colors:
   env: f44336
+  "env:staging": ff9800
   group: 2196f3
   provider: 9c27b0
   country: 4caf50
   region: 00bcd4
   type: 607d8b
+  "type:local": "795548"
+  opt-in: 9e9e9e
+setup_netbox_tag_descriptions:
+  opt-in: "Ansible: in its groups only when --limit names the host"
+setup_netbox_role_colors:
+  vps: 2196f3
+  workstation: "795548"
 
 # The NetBox objects a host of each type is put in (roles by slug). A VPS gets its provider's
 # cluster (found by name, case ignored, else created) and the site

@@ -1,0 +1,15 @@
+---
+# Questionnaire of roles/setup/bootstrap, run by the ansible-prompting-engine
+# role when an inventory file the play runs with does not exist yet.
+prompts:
+  - id: inventory_kind
+    var: setup_bootstrap_inventory_kind
+    prompt: Where should the list of hosts live?
+    help: >-
+      Every playbook works with both, and the setup playbooks add hosts to
+      either. You can move from a static file to NetBox later.
+    type: choice
+    choices:
+      static: "A static file (INI) in inventory/ - needs nothing else"
+      netbox: "NetBox - needs a NetBox {{ setup_netbox_version_min | default('4.5') }}+ instance and an API token"
+    default: "{{ __setup_bootstrap_default_kind }}"

@@ -45,10 +45,10 @@ What it does
    server only.
 4. Renders `templates/host/0_all/` of `setup/common` and of this role, and
    the directory of every server group joined, into `host_vars/<hostname>/`.
-5. Adds the server to NetBox (`netbox_add_host` of `setup/common`), with a
-   `group:<group>` tag per group, in the environments of the NetBox
-   inventories the play runs with; an existing host keeps its tags and gets
-   the new ones. Joining `web` directly gets the
+5. Adds the server to the inventories the play runs with
+   (`inventory_add_host` of `setup/common`): a `group:<group>` tag per group in
+   NetBox, a line in each section of a static INI file. An existing host keeps
+   its groups and gets the new ones. Joining `web` directly gets the
    server `playbooks/reverse_proxy/caddy.yaml` and the UFW plays without
    making it a VPN node (`vpn_node`, itself a child of `web`).
 6. Lists the files that still hold `<placeholders>`. For a Remnawave panel,
@@ -133,7 +133,8 @@ Run it
 The play must run against the inventory, with localhost listed in it, after
 steps 1 and 2 of the initial configuration, so that `group_vars/all`
 (`standard_user`, `emails`, the internal paths) applies to the controller,
-and with `netbox_token` set (a write token).
+and with a write token in `netbox_token` when the inventory is NetBox. For a
+static inventory pass `-i inventory/production.ini`.
 
 Unattended, e.g. an analytics and Remnawave server in the Netherlands:
 

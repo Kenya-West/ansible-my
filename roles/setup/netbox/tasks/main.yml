@@ -1,0 +1,63 @@
+---
+# tasks file for roles/setup/netbox
+#
+# Makes NetBox the inventory of the project, on the controller:
+#   1. connect.yml - the NetBox URL and token, checked, then kept in the
+#                    inventory files and in group_vars;
+#   2. import.yml  - the hosts of static INI inventories, when asked for;
+#   3. netbox_add_hosts of setup/common - everything NetBox misses: the
+#                    structure, the controller, the imported hosts.
+
+- name: Capture this role's path so nested roles can use it
+  ansible.builtin.set_fact:
+    setup_netbox_role_path: "{{ role_path }}"
+  tags:
+    - always
+
+- name: Settle NetBox and the inventory files
+  ansible.builtin.include_tasks: connect.yml
+  tags:
+    - always
+
+- name: Read the static inventories
+  ansible.builtin.include_tasks: import.yml
+  when: __setup_netbox_import | length > 0
+  tags:
+    - always
+
+- name: Create what NetBox misses
+  ansible.builtin.include_role:
+    name: setup/common
+    tasks_from: netbox_add_hosts
+  vars:
+    setup_netbox_url: "{{ __setup_netbox_url }}"
+    setup_netbox_token: "{{ __setup_netbox_token }}"
+    setup_netbox_envs: "{{ __setup_netbox_files | map('basename') | map('splitext') | map('first') | list }}"
+    setup_netbox_structure: true
+    __setup_netbox_localhost_host:
+      name: localhost
+      type: local
+      groups: "{{ setup_netbox_localhost_groups }}"
+      tags: ["{{ setup_netbox_opt_in_tag }}"]
+      context: "{{ setup_netbox_localhost_context }}"
+      keep_groups: true
+    __setup_netbox_imported: "{{ (setup_netbox_imported | default({})).hosts | default([]) }}"
+    setup_netbox_hosts: >-
+      {{ __setup_netbox_imported
+         + ([__setup_netbox_localhost_host]
+            if setup_netbox_localhost | bool and 'localhost' not in __setup_netbox_imported | map(attribute='name') else []) }}
+  tags:
+    - always
+
+- name: Report
+  ansible.builtin.debug:
+    msg: >-
+      {{ [('NetBox ' ~ __setup_netbox_url ~ ' would get ' ~ setup_netbox_plan.total ~ ' change(s), listed above.')
+          if ansible_check_mode else ('NetBox ' ~ __setup_netbox_url ~ ' is ready.'),
+          'Inventory: ' ~ __setup_netbox_files | map('relpath', setup_netbox_project_dir) | join(', ') ~ '.']
+         + (['Imported from ' ~ __setup_netbox_import | map('basename') | join(', ')
+             ~ '. Compare `ansible-inventory --graph` of both, then archive the INI file(s) outside inventory/.']
+            if __setup_netbox_import | length > 0 else [])
+         + (setup_netbox_imported | default({})).notes | default([]) }}
+  tags:
+    - always

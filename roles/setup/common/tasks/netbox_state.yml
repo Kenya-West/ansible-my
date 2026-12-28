@@ -1,0 +1,64 @@
+---
+# Read the objects the inventory is made of into setup_netbox_state.
+
+- name: Check that NetBox can be used
+  ansible.builtin.include_tasks: netbox_preflight.yml
+
+- name: Read the objects of NetBox
+  ansible.builtin.uri:
+    headers:
+      Authorization: "{{ 'Bearer' if setup_netbox_api.token is match('nbt_') else 'Token' }} {{ setup_netbox_api.token }}"
+      Accept: application/json
+    validate_certs: "{{ setup_netbox_api.validate_certs }}"
+    timeout: 60
+    url: "{{ setup_netbox_api.url }}/api/{{ item.value }}/?limit=0"
+    status_code: 200
+  loop: "{{ __setup_netbox_endpoints | dict2items }}"
+  loop_control:
+    label: "{{ item.key }}"
+  register: __setup_netbox_read
+  until: __setup_netbox_read is not failed
+  retries: "{{ setup_netbox_retries }}"
+  delay: 2
+  failed_when: false
+  no_log: true
+  check_mode: false
+  vars:
+    __setup_netbox_endpoints:
+      tags: extras/tags
+      regions: dcim/regions
+      sites: dcim/sites
+      roles: dcim/device-roles
+      cluster_types: virtualization/cluster-types
+      clusters: virtualization/clusters
+      virtual_machines: virtualization/virtual-machines
+      interfaces: virtualization/interfaces
+      ip_addresses: ipam/ip-addresses
+  delegate_to: localhost
+  run_once: true
+
+- name: Check that every object was read
+  ansible.builtin.assert:
+    that: __failed | length == 0
+    fail_msg: >-
+      NetBox did not return all of: {{ __failed | join(', ') }}. The token needs
+      read access to them, and the instance a MAX_PAGE_SIZE that fits them.
+    quiet: true
+  vars:
+    __failed: >-
+      {%- set out = [] -%}
+      {%- for r in __setup_netbox_read.results
+            if r.status | default(-1) != 200 or r.json.next is not none -%}
+      {%-   set _ = out.append(r.item.key ~ ' (HTTP ' ~ r.status | default('-') ~ ')') -%}
+      {%- endfor -%}
+      {{ out }}
+  delegate_to: localhost
+  run_once: true
+
+- name: Keep the objects of NetBox
+  ansible.builtin.set_fact:
+    setup_netbox_state: >-
+      {{ dict(__setup_netbox_read.results | map(attribute='item.key') | zip(__setup_netbox_read.results | map(attribute='json.results'))) }}
+  no_log: true
+  delegate_to: localhost
+  run_once: true

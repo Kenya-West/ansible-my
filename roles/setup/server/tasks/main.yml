@@ -10,8 +10,8 @@
 #   3. host_vars.yml          - freshly generated passwords, and
 #                               host_vars/<hostname>/ rendered from
 #                               templates/host/;
-#   4. the server in NetBox, in every group, in the environments of the
-#      NetBox inventories in use.
+#   4. the server in every group of the inventories the play runs with,
+#      NetBox or static.
 #
 # The secrets of a server are written into its host_vars and nowhere else:
 # the nodes read them through host_relations.
@@ -79,16 +79,20 @@
   tags:
     - always
 
-- name: Add the server to the NetBox inventory
+- name: Add the server to the inventory
   ansible.builtin.include_role:
     name: setup/common
-    tasks_from: netbox_add_host
+    tasks_from: inventory_add_host
   vars:
-    setup_netbox_add_host_name: "{{ initial_configure_server_hostname }}"
-    setup_netbox_add_host_address: "{{ setup_server_address }}"
-    setup_netbox_add_host_groups: "{{ setup_server_groups_to_add }}"
-    setup_netbox_add_host_provider: "{{ initial_configure_server_provider | default(initial_configure_server_hostname.split('-')[0], true) }}"
-    setup_netbox_add_host_country_code: "{{ initial_configure_server_country_code | default(initial_configure_server_hostname.split('-')[1], true) }}"
+    setup_inventory_host:
+      name: "{{ initial_configure_server_hostname }}"
+      address: "{{ setup_server_address }}"
+      groups: "{{ setup_server_groups_to_add }}"
+      type: "{{ 'vps' if __setup_server_is_vps | bool else 'local' }}"
+      provider: "{{ initial_configure_server_provider | default(initial_configure_server_hostname.split('-')[0], true) if __setup_server_is_vps | bool else '' }}"
+      country_code: "{{ initial_configure_server_country_code | default(initial_configure_server_hostname.split('-')[1], true) if __setup_server_is_vps | bool else '' }}"
+    # An existing host can be a private machine with a free name.
+    __setup_server_is_vps: "{{ initial_configure_server_hostname is match('^[a-z0-9]+-[a-z]{2}-[0-9]+$') }}"
   tags:
     - always
 
@@ -110,7 +114,7 @@
            else 'Server ' ~ initial_configure_server_hostname ~ ' (' ~ setup_server_address ~ ') added.' }}
       - "Groups: {{ setup_server_groups_to_add | join(', ') }}."
       - "host_vars, with the secrets of the server: {{ setup_server_host_vars_dir }}/{{ initial_configure_server_hostname }}/"
-      - "NetBox: {{ setup_netbox_api.url }}, environment(s) {{ setup_netbox_envs_final | join(', ') }}."
+      - "Inventory: {{ setup_inventory_written | join('; ') }}."
       - >-
         Values to fill in (<placeholders>):
         {{ __setup_server_placeholders.files | map(attribute='path')

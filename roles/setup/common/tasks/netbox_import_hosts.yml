@@ -1,0 +1,16 @@
+---
+# Turn setup_netbox_exports, {environment: output of ansible-inventory --list
+# --export}, into setup_netbox_imported: {hosts, notes}. The hosts are for
+# setup_netbox_hosts of netbox_add_hosts.yml.
+
+- name: Load the region matchers of the project
+  ansible.builtin.include_vars:
+    file: "{{ role_path }}/../../../inventory/group_vars/all/0_defaults/regions.yaml"
+  when: vpn_deployments_country_to_regions_matcher is not defined
+
+- name: Settle the hosts to import
+  ansible.builtin.set_fact:
+    setup_netbox_imported: >-
+      {{ setup_netbox_exports
+         | setup_netbox_import_hosts(vpn_deployments_country_to_regions_matcher, setup_netbox_opt_in_tag) }}
+  no_log: true
