@@ -29,6 +29,14 @@ vpn_server_remnawave_snippets_outbounds_warp:
       user: "{{ warp_socks5_user }}"
       pass: "{{ warp_socks5_pass }}"
 
+# Services that leave through WARP at every global node traffic exits at: in
+# rules_warp for default users, in rules_all (the model) for reverse chains,
+# whose non-local traffic exits at the last global node of the path.
+vpn_server_remnawave_routing_warp_domains:
+  - "geosite:google-gemini"
+  - "geosite:spotify"
+  - "whatismyipaddress.com"
+
 vpn_server_remnawave_snippets_rules_warp:
   # WARP precedes the chain snippet on global nodes. Match only unmarked (0)
   # or direct-host traffic, never an explicit chain route: otherwise Russian
@@ -37,10 +45,7 @@ vpn_server_remnawave_snippets_rules_warp:
       {{ '0,' ~ (vpn_server_remnawave_hosts_vless_route_id_direct | string)
          if vpn_server_remnawave_hosts_vless_route_id_direct not in [none, '', 0, '0']
          else '0' }}
-    domain:
-      - "geosite:google-gemini"
-      - "geosite:spotify"
-      - "whatismyipaddress.com"
+    domain: "{{ vpn_server_remnawave_routing_warp_domains }}"
     outboundTag: "{{ vpn_server_remnawave_snippets_outbound_warp_tag }}"
   # Default users' local traffic of every censored geo (routing_local.yaml) at
   # the global exit it reaches: a path that never passed a node of that geo,

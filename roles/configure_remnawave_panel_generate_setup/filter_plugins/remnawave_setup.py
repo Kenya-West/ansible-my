@@ -1603,6 +1603,21 @@ def remnawave_model(nodes, options):
         key=lambda e: position_of[e['domain']])
 
     performers = {}
+    local_traffic = options.get('local_traffic')
+    unsplit_geos = set()
+
+    def inward_of(slot, head):
+        """The censored geo a path enters going from ``slot`` to ``head``: only
+        that geo's own traffic follows it there, the rest leaves at ``slot``.
+        None when it enters none, or when nothing says what its traffic is."""
+        geo = _geo_of(head)
+        if _geo_of(slot) != 'global' or geo == 'global' or local_traffic is None:
+            return None
+        lists = local_traffic.get(geo) or {}
+        if not lists.get('domain') and not lists.get('ip'):
+            unsplit_geos.add(geo)
+            return None
+        return geo
 
     def arrive(slot, cont, passed=frozenset()):
         """The action ``slot`` takes on traffic that, past its own tail,
@@ -1614,7 +1629,7 @@ def remnawave_model(nodes, options):
         passed = passed | hosts
         tails = hops.tails(slot)
         if tails:
-            key = ('act', tuple((t['domain'], arrive(t, cont, passed)) for t in tails), None)
+            key = ('act', tuple((t['domain'], arrive(t, cont, passed)) for t in tails), None, None)
         elif cont is None:
             return _FINAL
         else:
@@ -1623,7 +1638,8 @@ def remnawave_model(nodes, options):
             # it, through that node's WARP, never through a VPS address.
             local = (_geo_of(slot) if _geo_of(slot) != 'global' and _geo_of(head) == 'global'
                      else None)
-            key = ('act', ((head['domain'], arrive(head, rest, passed)),), local)
+            key = ('act', ((head['domain'], arrive(head, rest, passed)),), local,
+                   inward_of(slot, head))
         performers.setdefault(key, []).append(slot)
         return key
 
@@ -1738,6 +1754,7 @@ def remnawave_model(nodes, options):
             'id': number,
             'next': nexts,
             'local': key[2],
+            'inward': key[3],
             'balancer': ('%s-%d' % (balancer_prefix, number)) if len(nexts) > 1 else None,
             'performed_by': sorted(set(s['domain'] for s in doers)),
             'profiles': sorted(set(s['profile'] for s in doers)),
@@ -1765,13 +1782,13 @@ def remnawave_model(nodes, options):
                         % (host, target['address'], host))
 
     # The rules snippet: local traffic first (a node's own decision, split
-    # per censored geo), then one rule per action handing to one next hop.
+    # per censored geo, on the way out of it and into it), then one rule per action handing to one next hop.
     # Several next hops are a balancer, written inline into the profiles of
     # the nodes taking that action, with the rule naming it and the
     # observatory measuring it, so a profile never names a balancer it lacks.
     rules = []
-    local_traffic = options.get('local_traffic')
     warp_tag = options.get('warp_tag') or 'out-warp-socks'
+    direct_tag = options.get('direct_tag') or 'DIRECT'
     if local_traffic is not None:
         for geo in sorted(set(r['local'] for r in routes if r['local'])):
             numbers = ','.join(str(r['id']) for r in routes if r['local'] == geo)
@@ -1786,8 +1803,26 @@ def remnawave_model(nodes, options):
                 if wanted.get(field):
                     rules.append({'vlessRoute': numbers, field: list(wanted[field]),
                                   'outboundTag': warp_tag})
+    # Entering a censored geo (reverse users): its own traffic goes on to the
+    # next hop, the rest leaves at this node as its other users' does.
+    inward = [r for r in routes if r['inward']]
+    for route in inward:
+        wanted = local_traffic[route['inward']]
+        for field in ('domain', 'ip'):
+            if wanted.get(field):
+                rules.append({'vlessRoute': str(route['id']), field: list(wanted[field]),
+                              'outboundTag': route['next'][0]['tag']})
+    if inward:
+        numbers = ','.join(str(r['id']) for r in inward)
+        if options.get('warp_domains'):
+            rules.append({'vlessRoute': numbers, 'domain': list(options['warp_domains']),
+                          'outboundTag': warp_tag})
+        rules.append({'vlessRoute': numbers, 'outboundTag': direct_tag})
+    for geo in sorted(unsplit_geos):
+        warnings.append('Chains enter the %s geo, but vpn_server_remnawave_routing_local_traffic '
+                        'names no local traffic of it, so all their traffic goes there' % geo)
     for route in routes:
-        if not route['balancer']:
+        if not route['balancer'] and not route['inward']:
             rules.append({'vlessRoute': str(route['id']), 'outboundTag': route['next'][0]['tag']})
 
     # Fan-out: only the nodes taking the action ever receive its id, and they
@@ -2563,6 +2598,21 @@ def remnawave_verify(panel, model, options):
         if route is not None:
             outbound_user[tag] = str(user_id).lower()[:14] + str(user_id).lower()[18:]
 
+    # A route entering a censored geo leaves its node directly but for that
+    # geo's traffic, whose conditional rules name the next hop: that is the
+    # way to follow. WARP is no chain outbound, so its rules do not count.
+    direct_tag = options.get('direct_tag') or 'DIRECT'
+    split_of = {}
+    for rule in route_rules:
+        if (not isinstance(rule, dict) or _route_only(rule)
+                or not outbound_address.get(rule.get('outboundTag'))):
+            continue
+        for number in sorted(_route_numbers(rule.get('vlessRoute')) or []):
+            if (split_of.setdefault(number, rule['outboundTag']) != rule['outboundTag']
+                    and rule_of.get(number) == ('outbound', direct_tag)):
+                problems.append('Local traffic of route id %d is sent to %s and to %s by '
+                                'different rules' % (number, split_of[number], rule['outboundTag']))
+
     balancer_selectors = {}
     for balancer in (snippets.get(balancers_name) or [] if balancers_name else []) + inline_balancers:
         tag = (balancer or {}).get('tag')
@@ -2593,6 +2643,11 @@ def remnawave_verify(panel, model, options):
         target = rule_of.get(route)
         if target is None:
             return 'route id %d reaches %s, but no rule routes it' % (route, address)
+        if target == ('outbound', direct_tag):
+            if route not in split_of:
+                return ('route id %d leaves directly at %s, and no rule sends local traffic on'
+                        % (route, address))
+            target = ('outbound', split_of[route])
         tags = branches(target)
         if tags is None:
             return 'route id %d goes to balancer %s, which is in no profile' % (route, target[1])
@@ -2852,6 +2907,8 @@ def remnawave_verify(panel, model, options):
         where = ''
         if have_id is not None and have_id in rule_of:
             target = rule_of[have_id][1]
+            if target == direct_tag:
+                target = split_of.get(have_id, target)
             where = ' and route id %d now goes to %s (%s)' % (
                 have_id, target, outbound_address.get(target) or 'balanced')
         if have.get('isDisabled'):
@@ -2865,7 +2922,7 @@ def remnawave_verify(panel, model, options):
         if not lo <= number <= hi:
             continue
         kind, target = rule_of[number]
-        if kind == 'outbound' and target not in outbound_address:
+        if kind == 'outbound' and target != direct_tag and target not in outbound_address:
             problems.append('Rule for route id %d goes to outbound %s, which is not in %s'
                             % (number, target, outbounds_name))
         if kind == 'balancer' and target not in balancer_selectors:

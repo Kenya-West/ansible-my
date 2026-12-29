@@ -213,7 +213,8 @@ vpn_server_remnawave_config_profiles_composition:
   # Location nodes (Reverse-<CODE>) need no rules of their own: traffic
   # exiting there (route 0 from the hop before, the direct route id from
   # clients) matches nothing and leaves through the first outbound, DIRECT,
-  # with the node's VPS address - the full internet, not only local sites.
+  # with the node's VPS address - the full internet, not only local sites. A
+  # chain entered at a global node sends them only local traffic (rules_all).
 
   - name: chains
     # outbounds_all and rules_all are generated/merged by the snippets stage;

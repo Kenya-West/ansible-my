@@ -140,6 +140,8 @@
       # the observatory of balancing profiles and the tags of what hops add.
       local_traffic: "{{ vpn_server_remnawave_routing_local_traffic }}"
       warp_tag: "{{ vpn_server_remnawave_routing_local_outbound }}"
+      warp_domains: "{{ vpn_server_remnawave_routing_warp_domains }}"
+      direct_tag: "{{ vpn_server_remnawave_routing_direct_outbound }}"
       observatory: "{{ vpn_server_remnawave_hosts_hops_observatory }}"
       hop_tag_prefix: "{{ vpn_server_remnawave_hosts_hops_outbound_tag_prefix }}"
       balancer_hops_prefix: "{{ vpn_server_remnawave_hosts_hops_balancer_tag_prefix }}"
