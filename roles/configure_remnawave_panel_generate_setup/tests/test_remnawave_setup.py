@@ -1178,6 +1178,10 @@ class TierTests(unittest.TestCase):
     def grant(self, model, squad):
         return next(g for g in model['squad_grants'] if g['squad'] == squad)
 
+    def test_the_plans_of_a_tier_change_nothing(self):
+        priced = [dict(tier, plans=[{'name': 'standard', 'prices': {30: 199}}]) for tier in TIERS]
+        self.assertEqual(setup._tiers_of({'tiers': priced}), setup._tiers_of({'tiers': TIERS}))
+
     def test_a_tier_covers_itself_and_every_tier_of_a_lower_level(self):
         tiers = setup._tiers_of({'tiers': TIERS})
         for declared, wanted in (

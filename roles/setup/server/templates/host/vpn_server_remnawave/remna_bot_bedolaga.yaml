@@ -32,9 +32,7 @@ vpn_server_remnawave_tgbot_bedolaga_settings:
     multi_tariff_enabled: false
     max_active_subscriptions: 1
 
-    trial_duration_days: 14
-    trial_traffic_limit_gb: 15
-    trial_device_limit: 2
+    # Length and limits of the trial: vpn_trial (group_vars/all/0_defaults/tiers.yaml).
     trial_payment_enabled: false
     trial_activation_price: 0
     trial_add_remaining_days_to_paid: true
@@ -49,6 +47,8 @@ vpn_server_remnawave_tgbot_bedolaga_settings:
     #   YOOKASSA_ENABLED: true
     #   YOOKASSA_SHOP_ID: ""
     #   YOOKASSA_SECRET_KEY: ""
+
+    # sell_tiers: false # do not turn vpn_tiers into tariffs of this bot
 
     # What this bot should contain, applied by remna_tgbot_bedolaga_configure.yaml.
     # See roles/configure_remnawave_tgbot_bedolaga/README.md for all the keys.

@@ -4,7 +4,7 @@
 # (group_vars/vpn_server_remnawave/tiers.yaml), and a bot selling them reads
 # the same list.
 #
-# Each tier is {name, level, title, description}:
+# Each tier is {name, level, title, description, plans}:
 #   name         1 to 31 lowercase letters and digits. It is part of inbound
 #                tags (VLESS_TCP_REALITY_TIER_PRO) and squad tags (TIER:PRO),
 #                so renaming a tier is retiring it and adding another.
@@ -19,6 +19,46 @@
 #                matter.
 #   title        what people see: the internal squad's name by default.
 #   description  free text, for whatever presents the tiers.
+#   plans        what the tier costs, for the bots that sell it. A tier
+#                without plans is not sold.
+#
+# Each plan is sold as a tariff of its own, once for the global line and once
+# per reverse line (vpn_tiers_reverse below):
+#   name           required, unique within the tier; people do not see it
+#   title          what buyers see, the tier's title by default. Unique among
+#                  all plans: a bot tells its tariffs apart by it.
+#   description    the tier's by default
+#   renamed_from   the former title. Without it a new title adds a tariff, and
+#                  the subscribers stay on the old one.
+#   traffic_gb     required, 0 is unlimited
+#   traffic_reset  day, week, month or never; the bot's own setting by default
+#   devices        required
+#   prices         required, days: rubles. The bot compares plans by the daily
+#                  price of the shortest period, so let that grow with the
+#                  level, or moving to a stronger tier costs nothing.
+#   best_period    the period to highlight, one of prices
+#   highlighted    true highlights the whole plan
+#   extra_devices  {price, max}: rubles per device a month, and the most
+#                  devices in all. Not sold unless set.
+#   extra_traffic  {packages, max_gb}: GB: rubles, and the most traffic in all
+#                  (0 is no limit). Not sold unless set.
+#   reverse        false: not sold to reverse users. A mapping replaces the
+#                  keys it sets for them, e.g. {prices: {30: 399}}.
+#
+# For example (the numbers are made up):
+#   plans:
+#     - name: standard
+#       traffic_gb: 500
+#       devices: 5
+#       prices: {30: 299, 90: 799}
+#       best_period: 90
+#       extra_devices: {price: 50, max: 10}
+#     - name: unlimited
+#       title: Pro Unlimited
+#       traffic_gb: 0
+#       devices: 5
+#       prices: {30: 499}
+#       reverse: false
 #
 # Exclusive config profiles (Xenus-team, ...) are no tier's: they stay with
 # their own squads.
@@ -27,18 +67,59 @@ vpn_tiers:
     level: 11
     title: Basic
     description: Essential locations
+    plans:
+      - name: weekly
+        title: Basic Weekly
+        traffic_gb: 35
+        devices: 2
+        prices: {14: 70, 21: 85}
+        best_period: 21
+        <<: &paid_extras
+          traffic_reset: month
+          extra_devices: {price: 50, max: 10}
+          extra_traffic: {packages: {10: 50, 50: 200}, max_gb: 100}
+      - name: standard
+        traffic_gb: 70
+        devices: 2
+        prices: {30: 100, 90: 250}
+        best_period: 90
+        <<: *paid_extras
   - name: plus
     level: 12
     title: Plus
     description: More locations
+    plans:
+      - name: standard
+        traffic_gb: 150
+        devices: 3
+        prices: {30: 200, 90: 450, 180: 800, 365: 1500}
+        best_period: 90
+        highlighted: true
+        <<: *paid_extras
   - name: pro
     level: 13
     title: Pro
     description: Premium locations
+    plans:
+      - name: standard
+        traffic_gb: 300
+        devices: 4
+        prices: {30: 300, 90: 500, 180: 900, 365: 1700}
+        best_period: 180
+        <<: *paid_extras
   - name: ultra
     level: 14
     title: Ultra
     description: Every location
+    plans:
+      - name: standard
+        traffic_gb: 400
+        devices: 10
+        prices: {30: 1000, 90: 2000, 180: 3000, 365: 5000}
+        best_period: 365
+        # Not <<: *paid_extras: the 10 devices included are already its maximum.
+        traffic_reset: month
+        extra_traffic: {packages: {10: 50, 50: 200}, max_gb: 100}
 
 # Reverse users - people abroad who want the IP of a censored country - buy
 # the same tiers, as a line of their own per such country: Basic-Reverse-RU,
@@ -51,9 +132,21 @@ vpn_tiers:
 #   enabled  whether reverse users get lines of tiers at all
 #   title    the name of a tier of a line: {name}, {title} of the tier,
 #            {code} the region code upper-cased (RU), {geo} the geo (russia)
+#   plan_title  the title of a plan sold for a line: {title} of the plan, {code}
 vpn_tiers_reverse:
   enabled: true
   title: '{title}-Reverse-{code}'
+  plan_title: '{title} Reverse {code}'
+
+# What new users try for free: the locations of a tier, with limits of its own.
+# A bot may differ with trial_duration_days, trial_traffic_limit_gb and
+# trial_device_limit in its settings. {} leaves the trial to the bot.
+vpn_trial:
+  tier: basic
+  title: Trial
+  duration_days: 14
+  traffic_gb: 15
+  devices: 2
 
 # The tiers a node is for, unless its host_vars say otherwise in
 # vpn_node_tiers (which replaces each key it sets). A node admits tiers, and

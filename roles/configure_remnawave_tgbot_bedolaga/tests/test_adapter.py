@@ -22,6 +22,12 @@ PLAYBOOK = REPO / 'playbooks/anti_censorship/server/remna_tgbot_bedolaga_configu
 GROUP_VARS = REPO / 'inventory/group_vars/vpn_server_remnawave/tgbot_bedolaga.yaml'
 TARIFF = {'name': 'Own', 'period_prices': {'30': 100}}
 
+SQUADS = [{'uuid': '11111111-1111-4111-8111-11111111111%d' % number, 'name': name, 'tags': ['MANAGED_BY:ANSIBLE', tag],
+           'inbounds': [{'uuid': 'x', 'tag': 'VLESS'}], 'info': {'membersCount': 0}}
+          for number, (name, tag) in enumerate([('Basic', 'TIER:BASIC'), ('Basic-Reverse-RU', 'TIER:BASIC:REVERSE_RU')])]
+TIERS = [{'name': 'basic', 'level': 11, 'title': 'Basic',
+          'plans': [{'name': 'standard', 'traffic_gb': 100, 'devices': 3, 'prices': {'30': 199}}]}]
+
 
 class Handler(BaseHTTPRequestHandler):
     def log_message(self, *args):
@@ -30,7 +36,9 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         self.rfile.read(int(self.headers.get('Content-Length') or 0))
         self.server.log.append((self.command, self.path, self.headers.get('X-API-Key')))
-        if self.path.endswith('/auth/telegram'):
+        if self.path == '/api/internal-squads':
+            answer = {'response': {'total': len(SQUADS), 'internalSquads': SQUADS}}
+        elif self.path.endswith('/auth/telegram'):
             answer = {'access_token': 'PRIVATE-TOKEN', 'expires_in': 900}
         else:
             answer = {'items': [], 'tariffs': [], 'total': 0}
@@ -65,6 +73,8 @@ class AdapterTests(unittest.TestCase):
             'ansible_host': '192.0.2.1',  # nothing may connect to the server itself
             'path_to_internal_services_predefined_full': 'internal',
             'domains_keys': {'remnawave_tgbot_bedolaga': 'bot.invalid'},
+            'vpn_server_remnawave_panel_url': 'http://127.0.0.1:%d' % self.api.server_port,
+            'vpn_server_remnawave_api_token': 'PRIVATE-PANEL', 'vpn_tiers': [],
             'vpn_server_remnawave_tgbot_bedolaga_settings_global': {'service_name_prefix': 'bot'},
             'vpn_server_remnawave_tgbot_bedolaga_settings': bots,
             'vpn_server_remnawave_tgbot_bedolaga_cabinet_settings': [{'domain': 'account.invalid'}] * cabinets,
@@ -120,6 +130,28 @@ class AdapterTests(unittest.TestCase):
         self.assertNotEqual(code, 0, output)
         self.assertIn('at least one of admin_ids', output)
         self.assertEqual(self.api.log, [])
+
+    def test_tiers_become_tariffs(self):
+        code, output = self.play(
+            [self.bot('one', trial_device_limit=7), self.bot('off', sell_tiers=False), self.bot('bare'),
+             self.bot('old', sales_mode='classic')], '--diff', cabinets=2,
+            vpn_tiers=TIERS, vpn_trial={'tier': 'basic', 'duration_days': 14, 'traffic_gb': 15, 'devices': 2})
+        self.assertEqual(code, 0, output)
+        for name in ('Basic', 'Basic Reverse RU', 'Trial'):
+            self.assertIn('after: tariff %s\n' % name, output)
+        self.assertIn('19900', output)
+        self.assertRegex(output, r'device_limit"?: 7')
+        self.assertIn('off does not sell the tiers: sell_tiers is off', output)
+        self.assertIn('bare does not sell the tiers: no cabinet is paired with it', output)
+        self.assertIn('old does not sell the tiers: sales_mode is not tariffs', output)
+        self.assertEqual({e[1].split('/')[2] for e in self.api.log if e[1].startswith('/internal/')}, {'bot-0'})
+
+    def test_a_missing_squad_stops_before_the_bot_changes(self):
+        tiers = TIERS + [dict(TIERS[0], name='pro', level=13, title='Pro')]
+        code, output = self.play([self.bot('one')], vpn_tiers=tiers)
+        self.assertNotEqual(code, 0, output)
+        self.assertIn('no internal squad tagged TIER:PRO', output)
+        self.assertEqual([e[1] for e in self.api.log if e[0] == 'POST'], ['/internal/bot-0/cabinet/auth/telegram'])
 
     def test_every_state_variable_of_the_collection_is_known(self):
         done = subprocess.run(

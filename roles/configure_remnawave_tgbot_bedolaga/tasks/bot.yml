@@ -1,17 +1,17 @@
 ---
 - name: "Check what is declared for {{ crtb_name }}"
   ansible.builtin.assert:
-    that: crtb_state | difference(configure_remnawave_tgbot_bedolaga_keys) | length == 0
+    that: crtb_declared | difference(configure_remnawave_tgbot_bedolaga_keys) | length == 0
     fail_msg: >-
       Unknown keys in the state of {{ crtb_name }}:
-      {{ crtb_state | difference(configure_remnawave_tgbot_bedolaga_keys) | join(', ') }}.
+      {{ crtb_declared | difference(configure_remnawave_tgbot_bedolaga_keys) | join(', ') }}.
       Known keys: {{ configure_remnawave_tgbot_bedolaga_keys | join(', ') }}.
     quiet: true
 
 - name: "Decide whether to manage {{ crtb_name }}"
   ansible.builtin.set_fact:
     crtb_skip_reason: >-
-      {{ 'nothing is declared for it' if crtb_state | length == 0 and bedolaga_gather | length == 0
+      {{ 'nothing is declared for it' if crtb_declared | length == 0 and not crtb_sell and bedolaga_gather | length == 0
          else 'its bot_token is not set' if crtb_bot.bot_token | default('', true) | length == 0
            or crtb_bot.bot_token.startswith('<')
          else 'web_api_enabled is off' if not crtb_bot.web_api_enabled | default(false) | bool
@@ -31,6 +31,19 @@
       {{ crtb_name }} needs web_api_default_token and, when a cabinet is paired with it, at least one of admin_ids.
     quiet: true
   when: crtb_skip_reason | length == 0
+
+- name: "Say why {{ crtb_name }} does not sell the tiers"
+  ansible.builtin.debug:
+    msg: "{{ crtb_name }} does not sell the tiers: {{ crtb_no_sale_reason }}"
+  when:
+    - not crtb_sell
+    - configure_remnawave_tgbot_bedolaga_tiers | bedolaga_tiers_sold
+
+- name: "Turn the tiers into tariffs of {{ crtb_name }}"
+  ansible.builtin.include_tasks: tiers.yml
+  when:
+    - crtb_skip_reason | length == 0
+    - crtb_sell
 
 - name: "Manage {{ crtb_name }}"
   ansible.builtin.include_role:

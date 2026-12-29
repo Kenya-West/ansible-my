@@ -829,7 +829,7 @@ default in `defaults/main.yml` and are overridden in
 
 | Variable | Default | Meaning |
 | --- | --- | --- |
-| `vpn_tiers` | basic 11, plus 12, pro 13, ultra 14 | Tiers as `{name, level, title, description}`; a tier covers every tier of a lower level |
+| `vpn_tiers` | basic 11, plus 12, pro 13, ultra 14 | Tiers as `{name, level, title, description, plans}`; a tier covers every tier of a lower level. `plans` is for the bots that sell the tier, the panel ignores it |
 | `vpn_node_tiers_defaults` | `{allow: [], deny: []}` | The tiers of a node that does not set `vpn_node_tiers`: every tier |
 | `vpn_node_tiers` | | A node's own `{allow, min_level, max_level, deny}` |
 | `vpn_server_remnawave_tiers` | `{{ vpn_tiers }}` (role: `[]`) | The tiers of the panel; empty turns tiers off |

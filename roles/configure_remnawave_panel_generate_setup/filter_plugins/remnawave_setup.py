@@ -310,7 +310,8 @@ _SELECTOR_KEYS = ('kind', 'geo', 'scope', 'protocol', 'profile')
 # inbounds of every set containing its tier.
 _TIER_NAME = re.compile(r'^[a-z0-9]{1,31}$')
 _SQUAD_NAME = re.compile(r'^[A-Za-z0-9_\s-]{2,30}$')
-_TIER_KEYS = ('name', 'level', 'title', 'description')
+# plans is what the tier costs: for the bots that sell it, not for the panel.
+_TIER_KEYS = ('name', 'level', 'title', 'description', 'plans')
 _NODE_TIER_KEYS = ('allow', 'deny', 'min_level', 'max_level')
 
 
