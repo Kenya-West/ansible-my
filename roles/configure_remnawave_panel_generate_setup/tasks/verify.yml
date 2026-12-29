@@ -55,6 +55,7 @@
       separator: "{{ vpn_server_remnawave_hosts_remark_chain_separator }}"
       fingerprint: "{{ vpn_server_remnawave_hosts_fingerprint }}"
       direct_route_id: "{{ vpn_server_remnawave_hosts_vless_route_id_direct }}"
+      direct_tag: "{{ vpn_server_remnawave_routing_direct_outbound }}"
       route_id_range: "{{ vpn_server_remnawave_snippets_vless_route_id_range }}"
       rules_snippet: "{{ vpn_server_remnawave_snippets_key_rules_all }}"
       outbounds_snippet: "{{ vpn_server_remnawave_snippets_key_outbounds_all }}"

@@ -9,13 +9,17 @@
 #            or, on a path without one, through the WARP of the exit. The
 #            rest goes on to the next hop.
 #   reverse  the path ends at a node of a censored geo (a Reverse-<CODE>
-#            profile): users abroad who want that country's address. All
-#            their traffic, local or not, leaves DIRECT at that last node,
-#            with its VPS address; these lists do not apply to them.
+#            profile): users abroad who want that country's address. On a
+#            chain entered at a global node only local traffic goes on to
+#            the censored geo and leaves DIRECT at its last node, with its
+#            VPS address; the rest leaves at the last global node of the
+#            path. Dialing the node directly, all traffic leaves there and
+#            these lists do not apply.
 #
 # Where these lists are used:
 #   - rules_all (the model, crossing actions): default users, at the node
-#     where their path leaves the geo;
+#     where their path leaves the geo, and reverse users, at the global
+#     node where their path enters it;
 #   - rules_warp (snippets_warp.yaml): default users, at global exits.
 #
 # Each geo needs a domain list, an ip list, or both - never an empty list,
@@ -25,8 +29,9 @@
 # node of the profile. There is no geosite:ru; category-ru includes the whole
 # .ru, .su and .рф TLDs and the Russian services.
 #
-# A geoip condition only sees addresses: for default users it catches IP
-# literals, since their route already matches by domain.
+# A geoip condition only sees addresses, and nothing resolves domains for it:
+# it catches IP literals. A site hosted in the geo under a foreign domain that
+# is in no list counts as not local.
 vpn_server_remnawave_routing_local_traffic:
   russia:
     domain:

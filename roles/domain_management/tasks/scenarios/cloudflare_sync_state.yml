@@ -75,6 +75,10 @@
 - name: List the domain_management hosts of each inventory file
   ansible.builtin.command:
     argv: [ansible-inventory, -i, "{{ source }}", --graph, domain_management]
+  # The command runs in the playbook's directory, where ansible.cfg - and with it
+  # the netbox_vars inventory plugin - is not found.
+  environment:
+    ANSIBLE_CONFIG: "{{ ansible_config_file }}"
   loop: "{{ ansible_inventory_sources | map('realpath') | unique | list }}"
   loop_control:
     loop_var: source
@@ -183,7 +187,6 @@
         {%- endfor -%}
       {%- endfor -%}
       {{ out }}
-  no_log: true # entries carry the api_token
   run_once: true
   delegate_to: localhost
   tags:

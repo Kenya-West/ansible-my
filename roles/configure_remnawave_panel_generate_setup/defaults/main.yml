@@ -456,6 +456,11 @@ vpn_server_remnawave_snippets_sync: on_change
 # Unset (null), default users' local traffic gets no rules of its own.
 vpn_server_remnawave_routing_local_traffic: null
 vpn_server_remnawave_routing_local_outbound: out-warp-socks
+# A chain entering a censored geo sends only that geo's local traffic on; the
+# rest leaves at the last global node before it: these domains through the
+# outbound above, everything else through this one.
+vpn_server_remnawave_routing_warp_domains: []
+vpn_server_remnawave_routing_direct_outbound: DIRECT
 # Per geo the balanced paths end in (and global): {probeUrl, probeInterval,
 # enableConcurrency} of the observatory of a profile that balances hops.
 vpn_server_remnawave_hosts_hops_observatory: {}

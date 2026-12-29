@@ -1131,6 +1131,8 @@ def panel_with_outbounds(model, opts):
         for o in opts['outbounds'] + model['hop_outbounds']]
     # What the warp_outbound fragment gives every profile in the inventory.
     outbounds.append({'tag': 'out-warp-socks', 'protocol': 'socks'})
+    # What the defaults fragment gives them.
+    outbounds.append({'tag': 'DIRECT', 'protocol': 'freedom'})
     panel['snippets'] = [s for s in panel['snippets'] if s['name'] != 'outbounds']
     panel['snippets'].append({'name': 'outbounds', 'snippet': outbounds})
     return panel
@@ -1500,12 +1502,21 @@ class LegacySnapshotTests(unittest.TestCase):
         before = setup.remnawave_model(copy.deepcopy(items), copy.deepcopy(opts))
         opts['local_traffic'] = {'russia': {'domain': ['geosite:category-ru'], 'ip': ['geoip:ru']}}
         after = setup.remnawave_model(items, opts)
-        self.assertEqual(legacy_view(after), legacy_view(before))
-        local = [r for r in after['rules'] if 'domain' in r or 'ip' in r]
-        # RU entries reaching global and exclusive exits leave the russia geo there.
-        self.assertEqual(local, [
-            {'vlessRoute': '400,401', 'domain': ['geosite:category-ru'], 'outboundTag': 'out-warp-socks'},
-            {'vlessRoute': '400,401', 'ip': ['geoip:ru'], 'outboundTag': 'out-warp-socks'},
+        self.assertEqual(dict(legacy_view(after), forward_rules=[]),
+                         dict(legacy_view(before), forward_rules=[]))
+        domain, ip = {'domain': ['geosite:category-ru']}, {'ip': ['geoip:ru']}
+        self.assertEqual(after['rules'], [
+            # RU entries reaching global and exclusive exits leave the russia geo there.
+            {'vlessRoute': '400,401', **domain, 'outboundTag': 'out-warp-socks'},
+            {'vlessRoute': '400,401', **ip, 'outboundTag': 'out-warp-socks'},
+            # Global entries send only russian traffic on to the RU exits.
+            {'vlessRoute': '402', **domain, 'outboundTag': 'out-chain-ru-1'},
+            {'vlessRoute': '402', **ip, 'outboundTag': 'out-chain-ru-1'},
+            {'vlessRoute': '403', **domain, 'outboundTag': 'out-chain-ru-2'},
+            {'vlessRoute': '403', **ip, 'outboundTag': 'out-chain-ru-2'},
+            {'vlessRoute': '402,403', 'outboundTag': 'DIRECT'},
+            {'vlessRoute': '400', 'outboundTag': 'out-chain-1'},
+            {'vlessRoute': '401', 'outboundTag': 'out-chain-2'},
         ])
         self.assertEqual(after['hop_outbounds'], [])
 
@@ -1744,6 +1755,38 @@ class HopTests(unittest.TestCase):
         host = next(h for h in model['hosts'] if h['exit'] == 'net-russia-7.example.test')
         self.assertEqual((host['config_profile'], host['protocol']), ('Reverse-RU-xHTTP', XHTTP))
         self.assertEqual(host['nodes'], ['global-xhttp'])
+        route = next(r for r in model['routes'] if r['id'] == host['vless_route_id'])
+        self.assertEqual(route['inward'], 'russia')
+
+    def test_a_geo_without_lists_is_not_split(self):
+        items, opts = hop_scenario()
+        opts['local_traffic'] = {'iran': {'domain': ['geosite:category-ir']}}
+        model = setup.remnawave_model(items, opts)
+        self.assertFalse([r for r in model['routes'] if r['inward']])
+        self.assertFalse([r for r in model['rules'] if r['outboundTag'] == 'DIRECT'])
+        self.assertTrue(any('Chains enter the russia geo' in w for w in model['warnings']))
+
+    def test_verify_follows_the_local_traffic_of_a_split_chain(self):
+        model, opts = self.model()
+        host = next(h for h in model['hosts'] if h['remark'] == '🇷🇺 RU-1 | by 🇳🇱 EU-1')
+        crossing = [str(r['id']) for r in model['routes'] if r['inward']]
+
+        def problems(change):
+            panel = panel_with_outbounds(model, opts)
+            snippet = next(s for s in panel['snippets'] if s['name'] == 'rules')
+            snippet['snippet'] = change(copy.deepcopy(snippet['snippet']))
+            return verify_problems(model, panel)['problems']
+
+        self.assertEqual(problems(lambda rules: rules), [])
+        gone = problems(lambda rules: [r for r in rules if not (
+            r['vlessRoute'] in crossing and ('domain' in r or 'ip' in r))])
+        self.assertTrue(any(host['remark'] in p and 'no rule sends local traffic on' in p
+                            for p in gone), gone)
+
+        def astray(rules):
+            next(r for r in rules if r['vlessRoute'] in crossing and 'ip' in r)['outboundTag'] = 'out-chain-1'
+            return rules
+        self.assertTrue(any('by different rules' in p for p in problems(astray)))
 
     def refused(self, change, message):
         items, opts = hop_scenario()
@@ -1985,7 +2028,8 @@ class Xray(object):
 class RoutingSemanticsTests(unittest.TestCase):
     """Default users' local traffic leaves through WARP where their path leaves
     Russia, or at the global exit; reverse users get the whole internet
-    DIRECT at the Russian exit; nothing touches the node's own API."""
+    DIRECT at the Russian exit when they dial it, and only Russian traffic
+    goes there when they enter at a global node; nothing touches the node's own API."""
 
     def setUp(self):
         defaults = yaml.safe_load((INVENTORY / 'snippets.yaml').read_text())
@@ -1993,6 +2037,7 @@ class RoutingSemanticsTests(unittest.TestCase):
         items, self.opts = hop_scenario()
         self.opts['profile_composition'] = rendered['composition']
         self.opts['local_traffic'] = rendered['vpn_server_remnawave_routing_local_traffic']
+        self.opts['warp_domains'] = rendered['vpn_server_remnawave_routing_warp_domains']
         self.model = setup.remnawave_model(items, self.opts)
         outbounds = [{'tag': o['tag']} for o in self.opts['outbounds'] + self.model['hop_outbounds']]
         self.snippets = {
@@ -2068,12 +2113,35 @@ class RoutingSemanticsTests(unittest.TestCase):
         xray = self.xray('Reverse-RU')
         self.assertEqual(xray.route('REMNAWAVE_API_INBOUND', 0, 'google.com'), 'DIRECT')
 
-    def test_chain_routes_through_a_russian_node_are_untouched_by_reverse_rules(self):
-        # RU-1 | by EU-1 enters Russia; at RU-1 the route is the forward one.
-        host = next(h for h in self.model['hosts'] if h['remark'] == '🇷🇺 RU-1 | by 🇳🇱 EU-1')
-        first = next(r for r in self.model['routes'] if r['id'] == host['vless_route_id'])
-        self.check('Default-Profile', host['vless_route_id'],
-                   {'google.com': first['next'][0]['tag'], 'yandex.ru': first['next'][0]['tag']})
+    def test_reverse_chain_sends_only_russian_traffic_to_the_russian_node(self):
+        routes = dict((r['id'], r) for r in self.model['routes'])
+
+        def host(remark):
+            return next(h for h in self.model['hosts'] if h['remark'] == remark)
+
+        def split(onward):
+            return {'yandex.ru': onward, '77.88.55.88': onward,
+                    'google.com': 'DIRECT', '8.8.8.8': 'DIRECT', 'www.gstatic.com': 'DIRECT',
+                    'shop-in-moscow.com': 'DIRECT',  # in no list, never resolved
+                    'gemini.google.com': 'out-warp-socks', '10.1.2.3': 'BLOCK'}
+
+        # EU-1 has a hidden tail: it hands everything on, and the tail, the
+        # last global node, splits. RU-1's own hidden tail is behind RU-1.
+        first = routes[host('🇷🇺 RU-1 | by 🇳🇱 EU-1')['vless_route_id']]
+        self.assertIsNone(first['inward'])
+        onward = first['next'][0]['tag']
+        self.check('Default-Profile', first['id'], {'yandex.ru': onward, 'google.com': onward})
+        crossing = routes[first['next'][0]['carried']]
+        self.assertEqual(crossing['inward'], 'russia')
+        self.assertTrue(crossing['next'][0]['tag'].startswith('out-hop-'))
+        self.check('Default-Profile', crossing['id'], split(crossing['next'][0]['tag']))
+        # An entry without a tail splits itself.
+        direct = [routes[h['vless_route_id']] for h in self.model['hosts']
+                  if h['kind'] == 'chain' and h['entry'] == 'chain-asia-1.example.test']
+        self.assertTrue(direct)
+        for route in direct:
+            self.assertEqual(route['inward'], 'russia')
+            self.check('Default-xHTTP', route['id'], split(route['next'][0]['tag']))
 
 
 if __name__ == '__main__':

@@ -5,7 +5,8 @@
 #
 # Requires (from dns_resolve_context.yml): cloudflare_providers.
 # Produces (run_once, group-wide, on localhost):
-#   * cf_zones (every accessible zone, tagged with _cf_provider)
+#   * cf_zones (every accessible zone once, tagged with the _cf_provider whose
+#               token serves it)
 
 - name: Fetch the first page of Cloudflare zones for every provider
   ansible.builtin.uri:
@@ -100,6 +101,27 @@
   loop_control:
     loop_var: r
     label: "{{ r.item.0.name }} (page {{ r.item.1 }})"
+  run_once: true
+  delegate_to: localhost
+  tags:
+    - always
+
+# A zone listed in the `zones` of a token is served by that token alone, and
+# such a token by its listed zones alone. A zone two tokens can access must not
+# be read twice: its records would look like duplicates.
+- name: Settle the one token that serves each zone
+  ansible.builtin.set_fact:
+    cf_zones: >-
+      {%- set listed = cloudflare_providers | selectattr('zones', 'defined') | map(attribute='zones') | flatten -%}
+      {%- set out = [] -%}
+      {%- for z in cf_zones -%}
+        {%- set mine = z.name in z._cf_provider.zones if z._cf_provider.zones is defined else z.name not in listed -%}
+        {%- if mine and z.id not in out | map(attribute='id') -%}
+          {%- set _ = out.append(z) -%}
+        {%- endif -%}
+      {%- endfor -%}
+      {{ out }}
+  no_log: true # entries carry the api_token
   run_once: true
   delegate_to: localhost
   tags:

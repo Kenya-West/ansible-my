@@ -23,8 +23,7 @@
 #   * dns_primary_filter_query  (e.g. `comment.contains=managed-by%3Dansible`)
 #   * dns_primary_filter_regex  (matches the primary filter as a whole tag)
 #   * dns_records_comment       (every tag value joined by a space)
-#   * cloudflare_providers
-#   * provider_tokens        (dict: provider name -> api_token)
+#   * cloudflare_providers   (one per API token; `zones` limits a token to them)
 #   * managed_domains        (unique domains declared by every group member)
 
 - name: Resolve the DNS hosting providers, record types, defaults and tags
@@ -181,11 +180,29 @@
   tags:
     - always
 
-- name: Map each DNS provider name to its API token
-  ansible.builtin.set_fact:
-    provider_tokens: >-
-      {{ dict(cloudflare_providers | map(attribute='provider')
-              | zip(cloudflare_providers | map(attribute='api_token'))) }}
+# Extra tokens belong to other accounts: without `zones` the sync would take in
+# every zone of that account.
+- name: Assert that the Cloudflare tokens are told apart
+  ansible.builtin.assert:
+    that:
+      - _names | unique | length == cloudflare_providers | length
+      - _unscoped | length <= 1
+      - _zones | unique | length == _zones | length
+      - >-
+        cloudflare_providers | selectattr('zones', 'defined') | map(attribute='zones')
+        | select('string') | list | length == 0
+    fail_msg: >-
+      Every Cloudflare token needs a unique `name`, only the main one may lack a
+      non-empty `zones` list, and a zone may be listed once. Names: {{ _names }};
+      without zones: {{ _unscoped | map(attribute='name') }}; zones: {{ _zones }}.
+      Check cloudflare_api_tokens_dns_extra.
+    quiet: true
+  vars:
+    _names: "{{ cloudflare_providers | selectattr('name', 'defined') | map(attribute='name') | list }}"
+    _unscoped: >-
+      {{ (cloudflare_providers | rejectattr('zones', 'defined') | list)
+         + (cloudflare_providers | selectattr('zones', 'defined') | rejectattr('zones') | list) }}
+    _zones: "{{ cloudflare_providers | selectattr('zones', 'defined') | map(attribute='zones') | flatten }}"
   run_once: true
   delegate_to: localhost
   tags:

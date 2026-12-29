@@ -235,8 +235,8 @@ matching scalar values replace earlier ones. Thus global-geo profiles have
 without WARP have `rules_default_prod_1 → rules_all_prod_1`. WARP's domain
 rules additionally match only **unmarked (route 0) or direct-host traffic**
 (`vlessRoute: "0,2"` with the default direct route). Explicit chain routes
-bypass WARP and reach their selected exit, including Russian exits reached
-through global nodes. Private-network blocks still come first. Reorder
+bypass these rules; `rules_all` decides what of them goes on to the next hop
+(see [User types and local traffic](#user-types-and-local-traffic)). Private-network blocks still come first. Reorder
 fragments to change precedence; no insertion indexes are needed.
 
 Snippet names belong to a panel-wide catalog, **not a panel-wide routing
@@ -575,17 +575,25 @@ Who a host is for follows from where its path ends:
 | User type | Path ends at | Local traffic (`vpn_server_remnawave_routing_local_traffic`) | Other traffic |
 | --- | --- | --- | --- |
 | default | a global or exclusive node | WARP of the **last node of the path inside the censored geo**; on a path without one, WARP of the exit | the next hop, then DIRECT at the exit |
-| reverse | a node of a censored geo (`Reverse-<CODE>`) | DIRECT at that node, with its VPS address | DIRECT at that node too (full internet) |
+| reverse, chain or relation | a node of a censored geo, entered from a global node | the next hop, then DIRECT at the censored node, with its VPS address | leaves at the **last global node of the path**: DIRECT, or its WARP for `vpn_server_remnawave_routing_warp_domains` |
+| reverse, direct host | a node of a censored geo (`Reverse-<CODE>`) | DIRECT at that node, with its VPS address | DIRECT at that node too (full internet) |
 
 - The default users' rule sits in `rules_all` on the ids of the actions that
   leave the geo (`local: russia` in the model's routes), so it fires only on
   that node. The exit-side rule is in `rules_warp` (global profiles,
   `vlessRoute` 0 and the direct id).
-- Reverse users need no rule: at the exit their traffic (`vlessRoute` 0 from
-  the hop before, the direct id from clients) matches nothing and leaves
-  through the first outbound, DIRECT, so chains and direct hosts ending in
-  Russia reach the whole internet - and pass client ping probes.
-- `geoip` in the default users' rule only sees IP literals: their route
+- Reverse chains are split in `rules_all` too, on the ids of the actions that
+  enter the geo (`inward: russia` in the model's routes): `RU-1 | by EU-1`
+  sends Russian traffic on to RU-1, and the rest leaves at EU-1. So a client's
+  ping probe of such a host measures the global node, not the Russian leg. A
+  geo without lists cannot be split: all its traffic goes there, with a
+  warning.
+- At the censored exit reverse users need no rule: their traffic (`vlessRoute`
+  0 from the hop before, the direct id from clients) matches nothing and
+  leaves through the first outbound, DIRECT. So a direct host in Russia
+  reaches the whole internet.
+- `geoip` in these rules only sees IP literals, so a site hosted in Russia
+  under a foreign domain in no list is not local: the users' route
   matches by itself first, so Xray never resolves for it (which also keeps
   their DNS off the Russian node).
 - The names must exist in the dat files of the node image (the Xray

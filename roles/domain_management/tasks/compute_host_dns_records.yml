@@ -4,7 +4,7 @@
 # host" is defined in exactly one place.
 #
 # Requires (from dns_resolve_context.yml):
-#   provider_tokens, dns_hosting_record_types_resolved, dns_hosting_record_ttl_resolved,
+#   cloudflare_providers, dns_hosting_record_types_resolved, dns_hosting_record_ttl_resolved,
 #   dns_hosting_record_proxied_resolved, dns_primary_filter, dns_records_comment.
 # Produces (per host, on localhost): dns_host_records_comment, selected_dns_records,
 #   cf_set_targets.
@@ -15,7 +15,8 @@
 #     role, derived from this host's `domains_keys`) + `dns_records_addition`.
 #
 # Entry keys mirror `community.general.cloudflare_dns`, except:
-#   * `dns_provider` selects the provider whose api_token is used (dropped after);
+#   * `dns_provider` selects the kind of provider (dropped after); the API token
+#     is that of the record's zone (read_cloudflare_zones.yml);
 #   * `state` is ignored (dropped);
 #   * `name` becomes `record` and `zone` is derived from it (left-most label
 #     stripped, mirroring remap_dns_records_root_domains);
@@ -86,7 +87,7 @@
     selected_dns_records: >-
       {{ source_dns_records
          | selectattr('type', 'in', dns_hosting_record_types_resolved)
-         | selectattr('dns_provider', 'in', provider_tokens.keys() | list)
+         | selectattr('dns_provider', 'in', cloudflare_providers | map(attribute='provider') | list)
          | list }}
   delegate_to: localhost
   tags:
@@ -136,7 +137,6 @@
             'proxied': rec.proxied | default(dns_hosting_record_proxied_resolved) | bool,
             'records_limit': _limit | int,
             'comment': dns_host_records_comment,
-            'api_token': provider_tokens[rec.dns_provider],
           })
         | dict2items
         | rejectattr('key', 'in', ['name', 'dns_provider', 'state'])
