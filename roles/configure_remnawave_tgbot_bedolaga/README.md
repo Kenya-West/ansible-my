@@ -59,8 +59,8 @@ section happens.
 
 | In the bot | Taken from |
 |---|---|
-| Tariff | each plan of `vpn_tiers`, once for the global line and once per reverse line (`Pro`, `Pro Reverse RU`) |
-| Its squad | the panel's internal squad tagged `TIER:<NAME>` or `TIER:<NAME>:REVERSE_<CODE>` |
+| Tariff | each plan of `vpn_tiers`, once for the global line, once per reverse line, or with `lines: all` one tariff for all of them (`Pro`, `Pro Reverse RU`, `Pro All`) |
+| Its squad | the panel's internal squad tagged `TIER:<NAME>` or `TIER:<NAME>:REVERSE_<CODE>`; with `lines: all` every one of them |
 | `tier_level`, order | the place of the tier's `level` among all levels, from 1 |
 | Trial | `vpn_trial`, as a disabled tariff: hidden from buyers, given to new users |
 | Server names | titles of the tiers |

@@ -65,18 +65,18 @@ class TiersTest(unittest.TestCase):
         self.assertEqual(self.sell(tiers, [], state, trial=TRIAL), {'state': state, 'report': []})
         self.assertFalse(bedolaga_tiers.bedolaga_tiers_sold(tiers))
 
-    def test_the_inventory_ships_without_prices(self):
+    def test_the_inventory_can_be_sold(self):
         shipped = yaml.safe_load((REPO / 'inventory/group_vars/all/0_defaults/tiers.yaml').read_text())
         self.assertIn(shipped['vpn_trial']['tier'], [tier['name'] for tier in shipped['vpn_tiers']])
         self.assertIn('plan_title', shipped['vpn_tiers_reverse'])
-        tiers = [dict(tier, plans=[PLAN]) for tier in shipped['vpn_tiers']]
-        self.sell(tiers, SQUADS + [squad('ULTRA')], trial=shipped['vpn_trial'], reverse=shipped['vpn_tiers_reverse'])
+        squads = SQUADS + RU + [squad('ULTRA'), squad('ULTRA:REVERSE_RU')]
+        self.sell(shipped['vpn_tiers'], squads, trial=shipped['vpn_trial'], reverse=shipped['vpn_tiers_reverse'])
 
     def test_addons(self):
         tariff, = self.one(extra_devices={'price': 50, 'max': 10}, extra_traffic={'packages': {50: 99}, 'max_gb': 500},
                            best_period=90, traffic_reset='never', highlighted=True)
         self.assertEqual((tariff['device_price_kopeks'], tariff['max_device_limit']), (5000, 10))
-        self.assertEqual((tariff['traffic_topup_packages'], tariff['max_topup_traffic_gb']), ({'50': 9900}, 500))
+        self.assertEqual((tariff['traffic_topup_packages'], tariff['max_topup_traffic_gb']), ({'50': 9900}, 600))
         self.assertTrue(tariff['allow_traffic_topup'] and tariff['traffic_topup_enabled'] and tariff['is_highlighted'])
         self.assertEqual((tariff['highlight_period_days'], tariff['traffic_reset_mode']), (90, 'NO_RESET'))
         self.assertEqual(tariff['clear'], [])
@@ -90,6 +90,24 @@ class TiersTest(unittest.TestCase):
         self.assertEqual((line['name'], line['period_prices'], line['allowed_squads'], line['device_limit']),
                          ('Basic for RU', {30: 39900}, ['uuid-BASIC:REVERSE_RU'], 3))
         self.assertEqual(base['period_prices'][30], 19900)
+
+    def test_a_plan_for_all_lines(self):
+        everything = {'name': 'all', 'title': 'Basic All', 'lines': 'all', 'traffic_gb': 500, 'devices': 5,
+                      'prices': {30: 299}, 'renamed_from': 'Basic Full'}
+        tiers = [dict(TIERS[1], plans=[everything, PLAN])]
+        tariffs = self.sell(tiers, SQUADS + RU)['state']['tariffs']
+        self.assertEqual([(t['name'], t['traffic_limit_gb'], t['device_limit'], len(t['allowed_squads'])) for t in tariffs],
+                         [('Basic', 100, 3, 1), ('Basic Reverse RU', 100, 3, 1), ('Basic All', 500, 5, 2)])
+        self.assertEqual(tariffs[2]['allowed_squads'], ['uuid-BASIC', 'uuid-BASIC:REVERSE_RU'])
+        # A new country joins by itself.
+        wider = self.sell(tiers, SQUADS + RU + [squad('BASIC:REVERSE_IR')])['state']['tariffs']
+        self.assertEqual([len(t['allowed_squads']) for t in wider], [1, 1, 1, 3])
+        bot = [{'id': 9, 'name': 'Basic Full', 'is_active': True, 'allowed_squads': ['uuid-BASIC']}]
+        self.assertEqual(self.sell(tiers, SQUADS + RU, tariffs=bot)['state']['tariffs'][2]['id'], 9)
+        for result in (self.sell(tiers), self.sell(tiers, SQUADS + RU, reverse={'enabled': False})):
+            self.assertEqual([t['name'] for t in result['state']['tariffs']], ['Basic'])
+            self.assertEqual(result['report'], ['Plan basic/all is not sold: it is for all lines, '
+                                                'and the panel has no reverse squads'])
 
     def test_a_tier_without_its_squad_is_never_sold(self):
         self.refuse('no internal squad tagged TIER:PRO', squads=SQUADS[:2])
@@ -163,6 +181,9 @@ class TiersTest(unittest.TestCase):
                 ('max above its 3', {'extra_devices': {'price': 5, 'max': 3}}),
                 ('price above 0', {'extra_devices': {'price': 0, 'max': 5}}),
                 ('unlimited traffic', {'traffic_gb': 0, 'extra_traffic': {'packages': {5: 1}}}),
+                ('below its smallest', {'extra_traffic': {'packages': {50: 1}, 'max_gb': 10}}),
+                ('must be each or all', {'lines': 'both'}), ('takes no reverse', {'lines': 'all', 'reverse': False}),
+                ('unknown keys lines', {'reverse': {'lines': 'all'}}),
                 ('true, false or a mapping', {'reverse': 'no'}), ('unknown keys name', {'reverse': {'name': 'x'}})):
             with self.subTest(message=message, plan=plan):
                 self.refuse(message, [dict(TIERS[1], plans=[dict(PLAN, **plan)])])

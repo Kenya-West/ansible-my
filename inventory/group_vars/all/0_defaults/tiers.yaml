@@ -23,7 +23,7 @@
 #                without plans is not sold.
 #
 # Each plan is sold as a tariff of its own, once for the global line and once
-# per reverse line (vpn_tiers_reverse below):
+# per reverse line (vpn_tiers_reverse below), or once for all of them (lines):
 #   name           required, unique within the tier; people do not see it
 #   title          what buyers see, the tier's title by default. Unique among
 #                  all plans: a bot tells its tariffs apart by it.
@@ -40,9 +40,12 @@
 #   highlighted    true highlights the whole plan
 #   extra_devices  {price, max}: rubles per device a month, and the most
 #                  devices in all. Not sold unless set.
-#   extra_traffic  {packages, max_gb}: GB: rubles, and the most traffic in all
-#                  (0 is no limit). Not sold unless set.
-#   reverse        false: not sold to reverse users. A mapping replaces the
+#   extra_traffic  {packages, max_gb}: GB: rubles, and the most GB that can be
+#                  added to traffic_gb (0 is no limit). Not sold unless set.
+#   lines          each (default): a tariff per line, global and reverse. all:
+#                  one tariff with the global line and every reverse line
+#                  together, on the terms of this plan. Give it a title.
+#   reverse        only with lines each. false: not sold to reverse users. A mapping replaces the
 #                  keys it sets for them, e.g. {prices: {30: 399}}.
 #
 # For example (the numbers are made up):
@@ -59,6 +62,12 @@
 #       devices: 5
 #       prices: {30: 499}
 #       reverse: false
+#     - name: all
+#       title: Pro All
+#       lines: all
+#       traffic_gb: 1000
+#       devices: 5
+#       prices: {30: 449}
 #
 # Exclusive config profiles (Xenus-team, ...) are no tier's: they stay with
 # their own squads.
@@ -96,15 +105,31 @@ vpn_tiers:
         best_period: 90
         highlighted: true
         <<: *paid_extras
+      - name: all
+        title: Plus All
+        lines: all
+        traffic_gb: 200
+        devices: 3
+        prices: {30: 300, 90: 650, 180: 1200, 365: 2000}
+        best_period: 90
+        <<: *paid_extras
   - name: pro
     level: 13
     title: Pro
     description: Premium locations
     plans:
       - name: standard
-        traffic_gb: 300
+        traffic_gb: 250
         devices: 4
         prices: {30: 300, 90: 500, 180: 900, 365: 1700}
+        best_period: 180
+        <<: *paid_extras
+      - name: all
+        title: Pro All
+        lines: all
+        traffic_gb: 325
+        devices: 4
+        prices: {30: 400, 90: 700, 180: 1300, 365: 2200}
         best_period: 180
         <<: *paid_extras
   - name: ultra
@@ -118,6 +143,15 @@ vpn_tiers:
         prices: {30: 1000, 90: 2000, 180: 3000, 365: 5000}
         best_period: 365
         # Not <<: *paid_extras: the 10 devices included are already its maximum.
+        traffic_reset: month
+        extra_traffic: {packages: {10: 50, 50: 200}, max_gb: 100}
+      - name: all
+        title: Ultra All
+        lines: all
+        traffic_gb: 500
+        devices: 10
+        prices: {30: 1300, 90: 2500, 180: 4000, 365: 7000}
+        best_period: 365
         traffic_reset: month
         extra_traffic: {packages: {10: 50, 50: 200}, max_gb: 100}
 

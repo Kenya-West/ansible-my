@@ -14,10 +14,11 @@ from ansible.errors import AnsibleFilterError
 __metaclass__ = type
 
 PLAN_KEYS = ('name', 'title', 'description', 'renamed_from', 'traffic_gb', 'traffic_reset', 'devices', 'prices',
-             'best_period', 'highlighted', 'extra_devices', 'extra_traffic', 'reverse')
+             'best_period', 'highlighted', 'extra_devices', 'extra_traffic', 'lines', 'reverse')
 TRIAL_KEYS = ('tier', 'title', 'description', 'renamed_from', 'duration_days', 'traffic_gb', 'devices')
 RESETS = {'day': 'DAY', 'week': 'WEEK', 'month': 'MONTH', 'never': 'NO_RESET'}
 PLAN_TITLE = '{title} Reverse {code}'
+ALL = 'all'  # region codes are upper case
 # The tariff a bot without any creates for itself. It has no squads, which to
 # the bot means every server.
 DEFAULT_TARIFF = u'\u0421\u0442\u0430\u043d\u0434\u0430\u0440\u0442\u043d\u044b\u0439'
@@ -81,7 +82,21 @@ def _format(template, title, code):
     try:
         return template.format(title=title, code=code)
     except (KeyError, IndexError, ValueError) as exc:
-        _fail('vpn_tiers_reverse.plan_title %r takes {title} and {code} only: %s', template, exc)
+        _fail('The title %r of vpn_tiers_reverse or of a plan takes {title} and {code} only: %s', template, exc)
+
+
+def _reverse(plan, where):
+    """What a plan changes for the reverse lines; None when it is not sold to them."""
+    if plan.get('lines', 'each') not in ('each', ALL):
+        _fail('lines of %s must be each or all, got %r', where, plan['lines'])
+    own = plan.get('reverse', True)
+    if not isinstance(own, (bool, dict)):
+        _fail('reverse of %s must be true, false or a mapping, got %r', where, own)
+    if isinstance(own, dict):
+        _known(own, [k for k in PLAN_KEYS if k not in ('name', 'lines', 'reverse')], 'reverse of %s' % where)
+    if plan.get('lines') == ALL and 'reverse' in plan:
+        _fail('%s is for all lines at once, so it takes no reverse', where)
+    return own if isinstance(own, dict) else {} if own else None
 
 
 def _tariff(plan, where):
@@ -136,7 +151,11 @@ def _tariff(plan, where):
             _fail('%s has unlimited traffic, so it cannot sell extra_traffic', where)
         packages = _prices(extra.get('packages'), 'extra_traffic.packages of %s' % where, 'GB')
         tariff['traffic_topup_packages'] = dict((str(gb), price) for gb, price in packages.items())
-        tariff['max_topup_traffic_gb'] = _int(extra.get('max_gb') or 0, 'extra_traffic.max_gb of %s' % where)
+        most = _int(extra.get('max_gb') or 0, 'extra_traffic.max_gb of %s' % where)
+        if most and most < min(int(gb) for gb in packages):
+            _fail('extra_traffic.max_gb of %s is below its smallest package', where)
+        # The bot limits the traffic in all, with what the plan includes.
+        tariff['max_topup_traffic_gb'] = traffic + most if most else 0
     return tariff
 
 
@@ -195,8 +214,8 @@ def bedolaga_sell_tiers(state, tiers, squads, primary_tags=(), reverse=None, tri
     tier_squads = _tier_squads(squads, primary_tags)
     levels = sorted(set(_int(tier.get('level'), 'The level of tier %s' % tier.get('name'), 1) for tier in tiers))
     ordered = sorted(tiers, key=lambda tier: int(tier['level']))
-    template = str(reverse.get('plan_title') or PLAN_TITLE)
-    codes = []
+    plan_title = str(reverse.get('plan_title') or PLAN_TITLE)
+    codes, report = [], []
     if reverse.get('enabled', True):
         codes = sorted(set(m.group(1) for m in (re.match(r'^TIER:[^:]+:REVERSE_(.+)$', t) for t in tier_squads) if m))
 
@@ -213,7 +232,7 @@ def bedolaga_sell_tiers(state, tiers, squads, primary_tags=(), reverse=None, tri
                   GENERATE_SQUADS)
         title = str(tier.get('title') or str(tier['name']).capitalize())
         used.setdefault(squad['uuid'], {'squad_uuid': squad['uuid'],
-                                        'name': _format(template, title, code) if code else title,
+                                        'name': _format(plan_title, title, code) if code else title,
                                         'description': str(tier.get('description') or '')})
         return [squad['uuid']]
 
@@ -229,7 +248,8 @@ def bedolaga_sell_tiers(state, tiers, squads, primary_tags=(), reverse=None, tri
                 tariff['id'] = old['id']
         sold.append(tariff)
 
-    for code in [''] + codes:
+    # The global line, every reverse line, then the plans for all of them together.
+    for line in [''] + codes + [ALL]:
         for tier in ordered:
             names = set()
             for plan in tier.get('plans') or []:
@@ -238,32 +258,32 @@ def bedolaga_sell_tiers(state, tiers, squads, primary_tags=(), reverse=None, tri
                     _fail('Every plan of tier %s needs a name of its own, got %r', tier['name'], plan.get('name'))
                 names.add(plan['name'])
                 where = 'Plan %s/%s' % (tier['name'], plan['name'])
-                own = plan.get('reverse', True)
-                if not isinstance(own, (bool, dict)):
-                    _fail('reverse of %s must be true, false or a mapping, got %r', where, own)
-                if isinstance(own, dict):
-                    _known(own, [k for k in PLAN_KEYS if k not in ('name', 'reverse')], 'reverse of %s' % where)
                 title = plan.get('title') or tier.get('title') or str(tier['name']).capitalize()
                 renamed_from = plan.get('renamed_from')
-                if code:
-                    if own is False:
+                own = _reverse(plan, where)
+                if (plan.get('lines') == ALL) != (line == ALL):
+                    continue
+                if line == ALL:
+                    if not codes:
+                        report.append('%s is not sold: it is for all lines, and the panel has no reverse squads' % where)
                         continue
-                    where = '%s (reverse %s)' % (where, code)
-                    if isinstance(own, dict):
-                        plan = dict(plan, **own)
-                    else:
-                        own = {}
+                elif line:
+                    if own is None:
+                        continue
+                    where = '%s (reverse %s)' % (where, line)
+                    plan = dict(plan, **own)
                     # A title of its own may use {title} and {code} too.
-                    title = _format(str(own.get('title') or template), title, code)
                     if own.get('renamed_from'):
-                        renamed_from = _format(str(own['renamed_from']), title, code)
+                        renamed_from = _format(str(own['renamed_from']), title, line)
                     elif renamed_from:
-                        renamed_from = _format(template, renamed_from, code)
+                        renamed_from = _format(plan_title, renamed_from, line)
+                    title = _format(str(own.get('title') or plan_title), title, line)
                 tariff = _tariff(plan, where)
                 tariff.update(
                     description=str(plan.get('description') or tier.get('description') or ''), state='enabled',
                     tier_level=min(MAX_BOT_LEVEL, levels.index(int(tier['level'])) + 1), display_order=len(sold) + 1,
-                    allowed_squads=squad_of(tier, code, where))
+                    allowed_squads=[squad for code in ([''] + codes if line == ALL else [line])
+                                    for squad in squad_of(tier, code, where)])
                 add(tariff, title, where, renamed_from)
 
     if trial:
@@ -291,7 +311,7 @@ def bedolaga_sell_tiers(state, tiers, squads, primary_tags=(), reverse=None, tri
     declared = set(t.get('name') for t in merged)
     declared_ids = set(t.get('id') for t in merged if t.get('id') is not None)
     uuids = set(squad.get('uuid') for squad in tier_squads.values())
-    report, retired = [], []
+    retired = []
     for tariff in tariffs:
         if not tariff.get('is_active') or tariff.get('name') in declared or tariff.get('id') in declared_ids:
             continue
