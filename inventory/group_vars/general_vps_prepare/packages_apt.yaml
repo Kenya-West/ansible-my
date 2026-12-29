@@ -1,0 +1,36 @@
+---
+# Packages from third-party APT repositories. "registry" is a key of
+# packages_apt_extra_repositories (packages_apt_extra_repositories.yaml).
+
+packages_apt_extra_list_required:
+  uninstall:
+    # example:
+    # - type: registry
+    #   name: some-registry
+    #   conditions: # optional prop, works as AND condition
+    #     - os: ubuntu
+    #       up_to: 24.04 # including
+    #     - os: ubuntu
+    #       start_from: 26.04 # including
+    # or
+    # - type: package
+    #   registry: some-registry
+    #   name: some-package
+    #   conditions: # optional prop, works as AND condition
+    #     - os: ubuntu
+    #       up_to: 24.04 # including
+    #     - os: ubuntu
+    #       start_from: 26.04 # including
+    apt: []
+  install:
+    apt:
+      - type: package
+        registry: wakemeops
+        name: resticprofile
+
+packages_apt_extra_list_essentials:
+  uninstall: {}
+  install:
+    apt: []
+
+packages_apt_extra_list: "{{ packages_apt_extra_list_required | combine(packages_apt_extra_list_essentials, recursive=True, list_merge='append') }}"

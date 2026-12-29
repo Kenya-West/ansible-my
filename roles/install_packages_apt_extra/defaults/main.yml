@@ -1,0 +1,7 @@
+---
+# defaults file for roles/install_packages_apt_extra
+
+# Skip `apt update` when no repository changed and the cache is this fresh (s)
+install_packages_apt_extra_cache_valid_time: 3600
+# Repository names become /etc/apt/sources.list.d/<name>.sources
+install_packages_apt_extra_registry_pattern: '^[a-z0-9][a-z0-9_.-]*$'
