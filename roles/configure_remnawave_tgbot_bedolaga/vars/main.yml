@@ -1,0 +1,44 @@
+---
+# Keys accepted in the declared state, see "State" in the README of the collection's role.
+configure_remnawave_tgbot_bedolaga_keys:
+  - settings
+  - settings_absent
+  - promo_groups
+  - servers
+  - tariffs
+  - payment_methods
+  - promo_codes
+  - promo_offer_templates
+  - coupon_batches
+  - landings
+  - referral_program
+  - referral_levels
+  - referral_contests
+  - users
+  - campaigns
+  - wheel
+  - wheel_prizes
+  - contest_templates
+  - menu_layout
+  - main_menu_buttons
+  - user_messages
+  - welcome_texts
+  - pinned_messages
+  - legal_pages
+  - faq_pages
+  - polls
+  - cabinet_menu
+  - branding
+  - info_pages
+  - news_categories
+  - news_tags
+  - news_articles
+  - email_templates
+  - user_reminders
+  - grace_access
+  - ticket_settings
+  - required_channels
+  - roles
+  - role_assignments
+  - access_policies
+  - webhooks

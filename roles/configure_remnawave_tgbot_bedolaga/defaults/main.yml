@@ -1,0 +1,33 @@
+---
+# What every Bedolaga bot of this server should contain. The keys are the state
+# variables of kenyawest.bedolaga.bedolaga without the bedolaga_ prefix. A bot adds
+# or replaces keys with its own `state` in vpn_server_remnawave_tgbot_bedolaga_settings.
+vpn_server_remnawave_tgbot_bedolaga_state: {}
+
+# Address of the bot's API. Resolved per bot, where `current_index` is set.
+configure_remnawave_tgbot_bedolaga_url: "https://{{ vpn_server_remnawave_tgbot_bedolaga_instance_base_url }}"
+
+# Entity types to read afterwards into the fact `bedolaga_entities`, e.g. [tariff, server].
+bedolaga_gather: []
+
+# --- selling the tiers --------------------------------------------------------
+# The tiers this bot sells, with their plans, and the trial. They are declared in
+# group_vars/all/0_defaults/tiers.yaml; see "Selling the tiers" in the README.
+configure_remnawave_tgbot_bedolaga_tiers: "{{ vpn_server_remnawave_tiers | default(vpn_tiers | default([])) }}"
+configure_remnawave_tgbot_bedolaga_tiers_reverse: "{{ vpn_tiers_reverse | default({}) }}"
+configure_remnawave_tgbot_bedolaga_trial: "{{ vpn_trial | default({}) }}"
+
+# Tariffs of the bot that sell tier squads, but that no plan declares any more.
+# It can be: report, disable (stop selling them; subscribers keep them). They
+# are never deleted.
+vpn_server_remnawave_tgbot_bedolaga_stale_tariffs: report
+
+# The panel, where the tier squads are read. The same settings as in
+# configure_remnawave_panel_generate_setup.
+vpn_server_remnawave_access_mode: api_token
+vpn_server_remnawave_panel_url: "https://{{ domains_keys.remnawave }}"
+vpn_server_remnawave_panel_validate_certs: true
+vpn_server_remnawave_panel_timeout: 30
+vpn_server_remnawave_tags:
+  - value: "MANAGED_BY:ANSIBLE"
+    primary_filter: true

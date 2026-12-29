@@ -1,0 +1,56 @@
+---
+# Adds the tariffs and servers of the tiers to crtb_state. Only reads.
+- name: "Read the internal squads of the panel for {{ crtb_name }}"
+  kenyawest.remnawave.internal_squad_info:
+    panel_url: "{{ vpn_server_remnawave_panel_url }}"
+    token: "{{ vpn_server_remnawave_api_token }}"
+    api_key: >-
+      {{ vpn_server_remnawave_custom_login_route_api_token | default('')
+         if vpn_server_remnawave_access_mode == 'caddy_custom_path' else '' }}
+    validate_certs: "{{ vpn_server_remnawave_panel_validate_certs }}"
+    timeout: "{{ vpn_server_remnawave_panel_timeout }}"
+  delegate_to: localhost
+  become: false
+  register: crtb_squads
+
+- name: "Read the tariffs and servers of {{ crtb_name }}"
+  kenyawest.bedolaga.info:
+    url: "{{ configure_remnawave_tgbot_bedolaga_url }}"
+    api_key: "{{ crtb_bot.web_api_default_token }}"
+    bot_token: "{{ crtb_bot.bot_token }}"
+    admin_telegram_id: "{{ crtb_bot.admin_ids | first }}"
+    validate_certs: "{{ bedolaga_validate_certs | default(true) }}"
+    timeout: "{{ bedolaga_timeout | default(omit) }}"
+    request_headers: "{{ bedolaga_request_headers | default(omit) }}"
+    gather: [tariff, server]
+    details: true
+  delegate_to: localhost
+  become: false
+  register: crtb_current
+
+- name: "Work out what {{ crtb_name }} sells"
+  ansible.builtin.set_fact:
+    crtb_sold: >-
+      {{
+        crtb_declared | bedolaga_sell_tiers(
+          configure_remnawave_tgbot_bedolaga_tiers, crtb_squads.squads,
+          primary_tags=vpn_server_remnawave_tags | selectattr('primary_filter', 'defined')
+                       | selectattr('primary_filter') | map(attribute='value') | list,
+          reverse=configure_remnawave_tgbot_bedolaga_tiers_reverse, trial=crtb_trial,
+          tariffs=crtb_current.entities.tariff, servers=crtb_current.entities.server,
+          stale=vpn_server_remnawave_tgbot_bedolaga_stale_tariffs)
+      }}
+  vars:
+    crtb_trial: >-
+      {{
+        configure_remnawave_tgbot_bedolaga_trial | combine(
+          {'duration_days': crtb_bot.trial_duration_days} if crtb_bot.trial_duration_days is defined else {},
+          {'traffic_gb': crtb_bot.trial_traffic_limit_gb} if crtb_bot.trial_traffic_limit_gb is defined else {},
+          {'devices': crtb_bot.trial_device_limit} if crtb_bot.trial_device_limit is defined else {})
+        if configure_remnawave_tgbot_bedolaga_trial else {}
+      }}
+
+- name: "Report the tariffs of {{ crtb_name }} outside the plans"
+  ansible.builtin.debug:
+    msg: "{{ crtb_sold.report }}"
+  when: crtb_sold.report | length > 0

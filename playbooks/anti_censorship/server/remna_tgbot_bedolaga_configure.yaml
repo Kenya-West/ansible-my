@@ -1,0 +1,10 @@
+---
+# Bring what is inside the deployed Bedolaga bots (tariffs, promo codes, menus, texts,
+# settings) to the declared state. Runs on the controller over HTTPS, without SSH.
+# Always preview with --check --diff.
+- name: Configure Bedolaga Telegram bots through their API
+  hosts: vpn_server_remnawave
+  gather_facts: false
+  become: false
+  roles:
+    - role: configure_remnawave_tgbot_bedolaga

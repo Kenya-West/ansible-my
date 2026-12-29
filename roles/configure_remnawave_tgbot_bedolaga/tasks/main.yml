@@ -1,0 +1,23 @@
+---
+- name: Bring each bot to its declared state
+  ansible.builtin.include_tasks: bot.yml
+  loop: "{{ range(0, vpn_server_remnawave_tgbot_bedolaga_settings | default([]) | length) | list }}"
+  loop_control:
+    loop_var: current_index
+    label: "{{ vpn_server_remnawave_tgbot_bedolaga_settings[current_index].name | default(current_index) }}"
+  vars:
+    crtb_bot: "{{ vpn_server_remnawave_tgbot_bedolaga_settings[current_index] }}"
+    crtb_name: "{{ crtb_bot.name | default(current_index) }}"
+    # Dictionaries are merged; a list of the bot replaces the shared one.
+    crtb_declared: "{{ vpn_server_remnawave_tgbot_bedolaga_state | combine(crtb_bot.state | default({}, true), recursive=True) }}"
+    # The cabinet API exists only when a cabinet is paired with the bot.
+    crtb_cabinet: "{{ vpn_server_remnawave_tgbot_bedolaga_instance_cabinet_enabled | bool }}"
+    # What is declared, with the tariffs of the tiers once tiers.yml has worked them out.
+    crtb_state: "{{ crtb_sold.state if crtb_sell else crtb_declared }}"
+    crtb_sell: "{{ crtb_no_sale_reason | length == 0 }}"
+    crtb_no_sale_reason: >-
+      {{ 'no tier has a plan' if not configure_remnawave_tgbot_bedolaga_tiers | bedolaga_tiers_sold
+         else 'sell_tiers is off' if not crtb_bot.sell_tiers | default(true) | bool
+         else 'sales_mode is not tariffs' if crtb_bot.sales_mode | default('tariffs') != 'tariffs'
+         else 'no cabinet is paired with it' if not crtb_cabinet
+         else '' }}
