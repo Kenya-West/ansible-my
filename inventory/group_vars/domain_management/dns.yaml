@@ -1,7 +1,14 @@
-dns_hosting_providers:
-  - name: Cloudflare
-    provider: cloudflare
-    api_token: "{{ cloudflare_api_token_dns }}"
+# One entry per Cloudflare token: the main one, then cloudflare_api_tokens_dns_extra
+# (group_vars/all/0_defaults/cloudflare.yaml). An entry with `zones` is used for
+# those zones only; the entry without serves every other zone it can access.
+dns_hosting_providers: >-
+  {{
+    ([{'name': 'Cloudflare', 'provider': 'cloudflare', 'api_token': cloudflare_api_token_dns}]
+     if cloudflare_api_token_dns | default('', true) else [])
+    + (cloudflare_api_tokens_dns_extra | default([], true)
+       | selectattr('api_token', 'defined') | selectattr('api_token')
+       | map('combine', {'provider': 'cloudflare'}) | list)
+  }}
 
 dns_hosting_record_types: # could be record_types inside an entry of dns_hosting_providers list
   - A

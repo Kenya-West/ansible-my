@@ -44,10 +44,10 @@
     cf_host_record_groups: >-
       {{ cf_host_record_groups + [{
            'zone': key.zone,
-           'zone_id': (cf_zones | selectattr('name', 'equalto', key.zone) | first).id,
+           'zone_id': _zone.id,
            'record': key.record,
            'type': key.type,
-           'api_token': key.api_token,
+           'api_token': _zone._cf_provider.api_token,
            'desired': cf_set_targets
                       | selectattr('record', 'equalto', key.record)
                       | selectattr('type', 'equalto', key.type)
@@ -55,11 +55,13 @@
          }] }}
   loop: >-
     {{ cf_set_targets | default([])
-       | community.general.json_query('[].{zone: zone, record: record, type: type, api_token: api_token}')
+       | community.general.json_query('[].{zone: zone, record: record, type: type}')
        | unique }}
   loop_control:
     loop_var: key
     label: "{{ key.type }} {{ key.record }}"
+  vars:
+    _zone: "{{ cf_zones | selectattr('name', 'equalto', key.zone) | first }}"
   no_log: true # entries carry the api_token
   delegate_to: localhost
   tags:

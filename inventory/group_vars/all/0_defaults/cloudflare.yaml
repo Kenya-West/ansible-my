@@ -1,0 +1,14 @@
+# Cloudflare API tokens. The main one is cloudflare_api_token_dns
+# (z_common_hosts_secrets/1_general_vps_prepare/api_tokens.yaml). Zones of other
+# Cloudflare accounts get tokens of their own here; put the real list next to
+# the main token, which overrides this default:
+#
+#   cloudflare_api_tokens_dns_extra:
+#     - name: personal            # shown in reports, unique
+#       api_token: "..."          # Zone:Read and DNS:Edit; empty: entry ignored
+#       zones: [example.com]      # required: the only zones this token is used for
+#
+# The token is chosen by the zone a domain is in; every zone not listed here
+# uses the main token. Read by domain_management (dns_hosting_providers) and by
+# install_vpn_caddy_remna (DNS-01 certificates).
+cloudflare_api_tokens_dns_extra: []

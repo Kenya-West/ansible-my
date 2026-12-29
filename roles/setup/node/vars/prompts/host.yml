@@ -304,7 +304,8 @@ prompts:
     prompt: Manage the DNS records of {{ setup_node_hostname }} through Cloudflare?
     help: >-
       Yes joins domain_management: playbooks/dns/* create its A records in
-      the Cloudflare zones of its domains (cloudflare_api_token_dns). No
+      the Cloudflare zones of its domains (cloudflare_api_token_dns,
+      or cloudflare_api_tokens_dns_extra for other accounts). No
       leaves it out: create an A record to {{ answers.ip_address }} for every
       domain of the host at your DNS provider, before its certificates are
       issued. Several hosts on one domain stay fine either way.

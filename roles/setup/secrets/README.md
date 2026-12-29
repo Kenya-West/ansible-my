@@ -23,7 +23,8 @@ Scope `all`: step 2 of the initial configuration
    without changing anything.
 2. Asks (through the `ansible-prompting-engine` role) for the main and the
    domain e-mail addresses, the GitHub tokens for eget and deb-get, the ACME
-   e-mail address and the Cloudflare DNS API token. Tokens are typed hidden
+   e-mail address, the Cloudflare DNS API token and, optionally, the token
+   and zones of a second Cloudflare account. Tokens are typed hidden
    and never logged.
 3. Generates one password per entry of `setup_secrets_generated_passwords`,
    as the facts `initial_configure_generated_password_<name>`.
@@ -35,7 +36,8 @@ The facts the templates read are the same as before: `standard_user`,
 `initial_configure_user_input_user_email` (`main`, `domain`),
 `initial_configure_user_input_gh_token` (`eget`, `debget`),
 `initial_configure_user_input_acme_email`,
-`initial_configure_user_input_cloudflare_api_token_dns` and the generated
+`initial_configure_user_input_cloudflare_api_token_dns`,
+`initial_configure_user_input_cloudflare_api_tokens_dns_extra` and the generated
 passwords.
 
     ansible-playbook -i inventory/production.yml playbooks/ansible/initial_configure_step2.yaml

@@ -19,6 +19,38 @@ compose_project_name: "{{ project_dir }}"
 remna_node_app_port: 2220
 remna_node_external_ports: []
 remna_node_use_dns01_cloudflare: false
+# The extra domains of the node (its main ones are served by the host's own
+# Caddy), one group per Cloudflare token: Caddy takes one DNS-01 token per site.
+# A domain uses the cloudflare_api_tokens_dns_extra token its zone is listed in
+# (longest match), else cloudflare_api_token_dns. `suffix` is '' for the first
+# group, then _1, _2 ... for its variables and Caddy labels.
+remna_node_service_sites: >-
+  {%- set domains = domains_keys.remna_node | map(attribute='domain')
+        | reject('in', [domains_keys.main] + (domains_keys.main_extra | default([]))) | unique | list -%}
+  {%- set tokens = [] -%}
+  {%- set groups = {} -%}
+  {%- for domain in domains -%}
+  {%-   set best = namespace(zone='', token=cloudflare_api_token_dns | default('', true)) -%}
+  {%-   if remna_node_use_dns01_cloudflare | bool -%}
+  {%-     for extra in cloudflare_api_tokens_dns_extra | default([], true) if extra.api_token | default('', true) -%}
+  {%-       for zone in extra.zones | default([]) -%}
+  {%-         if (domain == zone or domain.endswith('.' ~ zone)) and zone | length > best.zone | length -%}
+  {%-           set best.zone = zone -%}
+  {%-           set best.token = extra.api_token -%}
+  {%-         endif -%}
+  {%-       endfor -%}
+  {%-     endfor -%}
+  {%-   endif -%}
+  {%-   if best.token not in tokens -%}
+  {%-     set _ = tokens.append(best.token) -%}
+  {%-   endif -%}
+  {%-   set _ = groups.update({best.token: groups.get(best.token, []) + [domain]}) -%}
+  {%- endfor -%}
+  {%- set sites = [] -%}
+  {%- for token in tokens -%}
+  {%-   set _ = sites.append({'suffix': '' if loop.first else '_' ~ loop.index0, 'domains': groups[token], 'api_token': token}) -%}
+  {%- endfor -%}
+  {{ sites }}
 
 systemd_timer_user: "{{ standard_user }}"
 systemd_timer_name: "remnanode-restart"
