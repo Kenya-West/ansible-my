@@ -47,6 +47,10 @@ restic_node_check_timeout: 360
 # Remove autorestic (timers, cron jobs, binary, project files) once the first
 # resticprofile backup has succeeded. Does nothing on hosts without it.
 restic_node_migrate_autorestic: true
+# Set by --tags force_remove_autorestic: remove it even if backups do not work
+restic_node_force_remove_autorestic: "{{ 'force_remove_autorestic' in ansible_run_tags }}"
+# Longest first backup of one location in that mode
+restic_node_force_backup_timeout: 2h
 restic_node_legacy_dir: "{{ dest_path_root }}/autorestic"
 # Pushgateway address and credentials of the monitoring wrapper, if installed
 restic_node_legacy_monitor_config: >-

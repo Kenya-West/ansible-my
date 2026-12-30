@@ -102,3 +102,24 @@ fails, the play stops and autorestic keeps running. It removes:
 
 Locations need the new format first: replace `cron` with `schedule` and delete `options`.
 The role stops on the old one.
+
+### If something is broken
+
+```bash
+ansible-playbook -i inventory/production.yml playbooks/backup/node/restic.yaml \
+  --limit=<host> --tags force_remove_autorestic
+```
+
+removes autorestic whatever the state of the host. No failure stops it:
+
+- invalid locations, unknown remotes and missing directories are skipped;
+- resticprofile is set up for the rest, and every location is backed up to the remotes
+  that respond (at most `restic_node_force_backup_timeout`, `2h`, per location). Timers
+  are installed for locations that failed too, so they retry;
+- the autorestic timers, cron jobs, metrics, binary and files that exist are removed, and
+  an autorestic that is running or hangs is ended.
+
+The run ends with a list of the problems, and a warning if nothing could be backed up:
+**the host then has no backups**. Two things are kept even then: an old project directory
+whose config cannot be read or has a repository key that is not in the inventory, and
+`/usr/local/bin/restic` if the packaged restic does not run.

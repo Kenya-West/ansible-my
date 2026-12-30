@@ -12,11 +12,24 @@
     file: merge_config.yml
     apply:
       tags: [always]
+  when: not restic_node_force_remove_autorestic | bool
   tags:
     - always
 
 - name: Execute scenarios for this role
   ansible.builtin.include_role:
     name: kwtoolset/scenarios
+  when: not restic_node_force_remove_autorestic | bool
   tags:
     - always
+
+# Only with --tags force_remove_autorestic: the same migration, but no failure stops it
+- name: Migrate what works and remove autorestic in any case
+  ansible.builtin.include_tasks:
+    file: force_remove_autorestic.yml
+    apply:
+      tags: [force_remove_autorestic]
+  when: "'install' in (scenarios | default(['install']))"
+  tags:
+    - never
+    - force_remove_autorestic

@@ -26,6 +26,22 @@
          | dict2items | selectattr('value.key', 'defined') | list | items2dict }}
   no_log: true
 
+- name: Drop unknown remotes from the locations (force_remove_autorestic only)
+  ansible.builtin.set_fact:
+    restic_node_configured_locations: >-
+      {{ restic_node_configured_locations
+         | combine({restic_location.key: restic_location.value
+                    | combine({'to': restic_location.value.to | intersect(restic_node_remotes.keys() | list)})}) }}
+  loop: "{{ restic_node_configured_locations | dict2items }}"
+  loop_control:
+    loop_var: restic_location
+    label: "{{ restic_location.key }}"
+  when:
+    - restic_node_force_remove_autorestic | bool
+    - restic_location.value is mapping
+    - restic_location.value.to | default('') is not string
+    - restic_location.value.to is sequence
+
 - name: Validate the backup locations
   ansible.builtin.assert:
     that:
@@ -34,7 +50,8 @@
       - restic_location.value.options is not defined
       - restic_location.value.from is string
       - restic_location.value.schedule | default('') | length > 0
-      - restic_location.value.to | default([]) is not string
+      - restic_location.value.to | default('') is not string
+      - restic_location.value.to | length > 0
       - restic_location.value.to | default([]) | difference(restic_node_remotes.keys() | list) | length == 0
     fail_msg: >-
       Backup location {{ restic_location.key }} must have `from`, `to` (a list of remotes
@@ -47,6 +64,20 @@
   loop_control:
     loop_var: restic_location
     label: "{{ restic_location.key }}"
+  register: restic_node_validation
+  ignore_errors: "{{ restic_node_force_remove_autorestic | bool }}"
+
+# Without force_remove_autorestic an invalid location has already stopped the play
+- name: Keep only the valid locations
+  ansible.builtin.set_fact:
+    restic_node_invalid_locations: "{{ restic_node_invalid }}"
+    restic_node_configured_locations: >-
+      {{ restic_node_configured_locations | dict2items | rejectattr('key', 'in', restic_node_invalid)
+         | list | items2dict }}
+  vars:
+    restic_node_invalid: >-
+      {{ restic_node_validation.results | default([]) | selectattr('failed', 'defined') | selectattr('failed')
+         | map(attribute='restic_location.key') | list }}
 
 - name: Check which location sources exist
   become: true

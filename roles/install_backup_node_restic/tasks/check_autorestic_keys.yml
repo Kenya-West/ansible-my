@@ -1,0 +1,34 @@
+---
+# The old config may be the only copy of the password of a former remote
+- name: Find the old autorestic configurations
+  become: true
+  become_user: root
+  ansible.builtin.find:
+    paths: "{{ restic_node_legacy_dir }}/config"
+    patterns: ".autorestic.yaml*"
+    hidden: true
+  register: restic_node_legacy_configs
+
+- name: Read the old autorestic configurations
+  become: true
+  become_user: root
+  ansible.builtin.slurp:
+    src: "{{ item.path }}"
+  loop: "{{ restic_node_legacy_configs.files }}"
+  loop_control:
+    label: "{{ item.path | basename }}"
+  register: restic_node_legacy_config_contents
+  no_log: true
+
+- name: Compare their repository passwords with the inventory
+  ansible.builtin.set_fact:
+    restic_node_legacy_keys_known: >-
+      {{ restic_node_legacy_config_contents.results | default([])
+         | map(attribute='content') | map('b64decode') | map('from_yaml')
+         | selectattr('backends', 'defined') | map(attribute='backends') | select('mapping')
+         | map('dict2items') | flatten
+         | selectattr('value.key', 'defined') | map(attribute='value.key') | map('string') | unique
+         | difference(backup_restic_node_remotes_additional | default({}) | dict2items
+                      | selectattr('value.key', 'defined') | map(attribute='value.key') | map('string') | list)
+         | length == 0 }}
+  no_log: true

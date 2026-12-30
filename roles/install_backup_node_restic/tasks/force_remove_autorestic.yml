@@ -1,0 +1,160 @@
+---
+# --tags force_remove_autorestic: the migration without its safety stop. Sets up
+# resticprofile for every location and remote that works, collects what does not, and
+# removes autorestic regardless of the result.
+- name: Start with no problems recorded
+  ansible.builtin.set_fact:
+    restic_node_problems: []
+    restic_node_deployed: false
+    restic_node_legacy_keys_known: false
+
+- name: Read the backup configuration
+  block:
+    - name: Merge restic configuration from various sources
+      ansible.builtin.include_tasks: merge_config.yml
+  rescue:
+    - name: Continue without backup locations
+      ansible.builtin.set_fact:
+        restic_node_vars: {locations: {}, remotes: {}}
+        restic_node_problems: "{{ restic_node_problems + ['the backup configuration in the inventory cannot be read'] }}"
+
+- name: Record the locations that are left out
+  ansible.builtin.set_fact:
+    restic_node_problems: >-
+      {{ restic_node_problems
+         + (restic_node_invalid_locations | default([])
+            | map('regex_replace', '$', ': location skipped, invalid settings or no usable remote') | list)
+         + (restic_node_configured_locations | default({}) | list | difference(restic_node_vars.locations | list)
+            | map('regex_replace', '$', ': location skipped, its directory does not exist') | list) }}
+
+# Without a location there is nothing to set up, and timers of an earlier run stay
+- name: Set up resticprofile
+  when: restic_node_vars.locations | length > 0
+  block:
+    - name: Install resticprofile and deploy its configuration
+      ansible.builtin.include_tasks: deploy.yml
+
+    - name: Continue with the deployed configuration
+      ansible.builtin.set_fact:
+        restic_node_deployed: true
+  rescue:
+    - name: Record the failed deployment
+      ansible.builtin.set_fact:
+        restic_node_problems: >-
+          {{ restic_node_problems + ['resticprofile could not be set up, failed task: '
+             ~ (ansible_failed_task.name | default('unknown'))] }}
+
+- name: Open each repository, creating it if it does not exist
+  become: true
+  become_user: root
+  ansible.builtin.command:
+    argv: [timeout, "{{ restic_node_check_timeout | string }}", ./init.sh, "{{ restic_remote_name }}"]
+    chdir: "{{ dest_path_full }}/scripts"
+  loop: "{{ restic_node_vars.remotes | list }}"
+  loop_control:
+    loop_var: restic_remote_name
+  register: restic_node_force_init
+  changed_when: "'repository created' in restic_node_force_init.stdout | default('')"
+  failed_when: false
+  when: restic_node_deployed | bool
+
+- name: Back up each location to the remotes that respond
+  become: true
+  become_user: root
+  ansible.builtin.command:
+    argv: [timeout, "{{ restic_node_force_backup_timeout | string }}", ./backup.sh, "{{ restic_location_name }}"]
+    chdir: "{{ dest_path_full }}/scripts"
+  loop: "{{ restic_node_vars.locations | list }}"
+  loop_control:
+    loop_var: restic_location_name
+  register: restic_node_force_backup
+  failed_when: false
+  when: restic_node_deployed | bool
+
+- name: Record repositories and backups that failed
+  ansible.builtin.set_fact:
+    restic_node_problems: >-
+      {{ restic_node_problems
+         + (restic_node_force_init.results | rejectattr('rc', 'equalto', 0) | map(attribute='restic_remote_name')
+            | map('regex_replace', '$', ': remote cannot be opened') | list)
+         + (restic_node_force_backup.results | rejectattr('rc', 'equalto', 0) | map(attribute='restic_location_name')
+            | map('regex_replace', '$', ': backup failed on at least one remote') | list) }}
+    # A snapshot on one of several remotes counts
+    restic_node_backed_up: >-
+      {{ restic_node_force_backup.results | selectattr('stdout', 'search', 'snapshot [0-9a-f]+ saved')
+         | map(attribute='restic_location_name') | list }}
+  when:
+    - restic_node_deployed | bool
+    - not ansible_check_mode
+
+# Also for locations that failed now: their timers retry, and report the failure
+- name: Schedule the backups
+  when: restic_node_deployed | bool
+  block:
+    - name: Install the restic services and timers
+      ansible.builtin.include_tasks: systemd.yml
+  rescue:
+    - name: Record the failed scheduling
+      ansible.builtin.set_fact:
+        restic_node_problems: "{{ restic_node_problems + ['not all resticprofile timers could be installed'] }}"
+
+- name: Remove what exists of the autorestic schedules
+  become: true
+  become_user: root
+  ansible.builtin.script:
+    cmd: >-
+      unschedule_autorestic.sh {{ restic_node_systemd_unit_path | quote }}
+      {{ restic_node_legacy_unit_names | join(',') | quote }}
+      {{ restic_node_legacy_cron_names | map('quote') | join(' ') }}
+    executable: /bin/bash
+  register: restic_node_unschedule
+  changed_when: "'removed' in restic_node_unschedule.stdout | default('')"
+  failed_when: false
+
+- name: Delete the metrics of autorestic
+  block:
+    - name: Delete the autorestic metrics
+      ansible.builtin.include_tasks: delete_autorestic_metrics.yml
+  rescue:
+    - name: Record the metrics
+      ansible.builtin.set_fact:
+        restic_node_problems: "{{ restic_node_problems + ['the autorestic metrics could not be deleted'] }}"
+
+- name: Check whether a repository password would be lost
+  block:
+    - name: Compare the old configurations with the inventory
+      ansible.builtin.include_tasks: check_autorestic_keys.yml
+  rescue:
+    - name: Keep configurations that cannot be read
+      ansible.builtin.set_fact:
+        restic_node_legacy_keys_known: false
+
+- name: Remove the autorestic program and project files
+  become: true
+  become_user: root
+  ansible.builtin.script:
+    cmd: >-
+      remove_autorestic.sh {{ restic_node_legacy_dir | quote }}
+      {{ restic_node_restic_binary | quote }} {{ ('/home/' ~ standard_user) | quote }}
+      {{ restic_node_legacy_keys_known | bool | lower }}
+    executable: /bin/bash
+  register: restic_node_autorestic_removal
+  changed_when: "'removed' in restic_node_autorestic_removal.stdout | default('')"
+  failed_when: false
+
+- name: Report the result
+  ansible.builtin.debug:
+    msg:
+      autorestic: "{{ (restic_node_unschedule.stdout_lines | default([])) + (restic_node_autorestic_removal.stdout_lines | default([])) }}"
+      backed_up_now: "{{ restic_node_backed_up | default([]) }}"
+      problems: "{{ restic_node_problems }}"
+
+- name: Warn when nothing is backed up
+  ansible.builtin.debug:
+    msg: >-
+      WARNING: {{ inventory_hostname }} has NO working backup. No location could be backed
+      up, and autorestic is removed. Fix the problems above and run the playbook again
+      without the tag.
+  when:
+    - restic_node_backed_up | default([]) | length == 0
+    - not ansible_check_mode
