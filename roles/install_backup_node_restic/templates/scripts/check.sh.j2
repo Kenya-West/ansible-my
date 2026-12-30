@@ -1,6 +1,5 @@
-#! /usr/bin/env bash
+#!/usr/bin/env bash
+# Check the integrity of every repository.
+. "$(dirname "${BASH_SOURCE[0]}")/common.sh"
 
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" >/dev/null 2>&1 && pwd)"
-. "$SCRIPT_DIR/rclone-pass.sh"
-
-autorestic check -c {{ dest_path_full }}/config/.autorestic.yaml -v
+for_remotes rp check "$@"

@@ -1,0 +1,37 @@
+# resticprofile configuration, written by Ansible (install_backup_node_restic).
+# Profiles: remote-<remote> for a whole repository, <location>-<remote> for the
+# backups of one location. Run them with the helpers in ../scripts.
+version: "1"
+
+global:
+  restic-binary: {{ restic_node_restic_binary | to_json }}
+
+{% for name, remote in restic_node_vars.remotes.items() %}
+remote-{{ name }}:
+  repository: {{ (remote.path if remote.type == 'local' else remote.type ~ ':' ~ remote.path) | to_json }}
+  password-file: {{ (dest_path_full ~ '/config/keys/' ~ name ~ '.key') | to_json }}
+  lock: {{ (restic_node_lock_dir ~ '/resticprofile-' ~ name ~ '.lock') | to_json }}
+  force-inactive-lock: true
+{% if remote.env | default({}) %}
+  env: {{ remote.env | to_json }}
+{% endif %}
+
+{% endfor %}
+{% for name, location in restic_node_vars.locations.items() %}
+{% for remote in location.to %}
+{{ name }}-{{ remote }}:
+  inherit: remote-{{ remote }}
+  backup:
+    source: {{ [location.from] | to_json }}
+    exclude-file: {{ [dest_path_full ~ '/config/excludes'] | product(restic_excludes_list_files) | map('join', '/') | list | to_json }}
+    tag: {{ ['location:' ~ name] | to_json }}
+    no-error-on-warning: {{ restic_node_no_error_on_warning | bool | to_json }}
+  # Selected by path, so that snapshots made by autorestic are covered too
+  forget:
+    path: {{ [location.from] | to_json }}
+{% for key, value in restic_global_forget.items() %}
+    {{ key }}: {{ value | to_json }}
+{% endfor %}
+
+{% endfor %}
+{% endfor %}

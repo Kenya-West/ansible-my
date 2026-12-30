@@ -210,9 +210,9 @@ or publish a remote target explicitly as shown above.
 
 ## Remote storage and rollout
 
-New-host setup templates include a MongoDB Autorestic location using
+New-host setup templates include a MongoDB Restic location using
 `mongodump_backup_location_root_path`. **Existing hosts must add that directory
-to their own Autorestic locations**, then redeploy Restic configuration; databases
+to their own Restic locations**, then redeploy Restic configuration; databases
 under `/etc` are not covered by a home-only backup. MongoDB reconciliation is
 included in the backup scenario and node profiles before Restic.
 

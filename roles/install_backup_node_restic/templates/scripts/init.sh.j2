@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+# Open every repository, creating those that do not exist yet. restic never
+# overwrites an existing repository, so a remote that is only unreachable fails.
+. "$(dirname "${BASH_SOURCE[0]}")/common.sh"
+
+failed=()
+for remote in "${REMOTES[@]}"; do
+  if rp_read "remote-$remote" cat config >/dev/null; then
+    echo "remote-$remote: repository opened"
+  elif rp "remote-$remote" init; then
+    echo "remote-$remote: repository created"
+  else
+    failed+=("remote-$remote")
+  fi
+done
+report_failed "${failed[@]}"

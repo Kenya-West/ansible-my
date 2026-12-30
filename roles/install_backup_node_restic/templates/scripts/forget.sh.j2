@@ -1,7 +1,5 @@
-#! /usr/bin/env bash
-PATH="/usr/local/bin:/usr/bin:/bin"
+#!/usr/bin/env bash
+# Apply the retention policy to every location. Extra arguments go to restic (--dry-run).
+. "$(dirname "${BASH_SOURCE[0]}")/common.sh"
 
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" >/dev/null 2>&1 && pwd)"
-. "$SCRIPT_DIR/rclone-pass.sh"
-
-autorestic forget -c {{ dest_path_full }}/config/.autorestic.yaml -av
+for_locations "${LOCATIONS[*]}" rp forget "$@"

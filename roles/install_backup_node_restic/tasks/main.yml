@@ -8,7 +8,10 @@
     - always
 
 - name: Merge restic configuration from various sources
-  ansible.builtin.include_tasks: merge_config.yml
+  ansible.builtin.include_tasks:
+    file: merge_config.yml
+    apply:
+      tags: [always]
   tags:
     - always
 

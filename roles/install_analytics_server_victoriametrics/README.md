@@ -24,7 +24,7 @@ and so are they with `role_state: absent`. Backup data is never deleted.
 - The vmbackup/vmrestore tag is the version the running server reports
   (`/victoria-metrics-prod -version`), unless `victoriametrics_backup_vmutils_tag`
   is set.
-- Autorestic ships `/etc/analytics_server/backup` (location `analytics_server`, daily
+- Restic ships `/etc/analytics_server/backup` (location `analytics_server`, daily
   at 04:00). The live `data/` is excluded from `home_user`. Restic's monthly/yearly
   snapshots keep metrics older than the server's one-month retention.
 
@@ -43,7 +43,7 @@ cd ~/analytics-server/victoriametrics
 
 It stops VictoriaMetrics, runs `vmrestore` (data that is not in the backup is
 removed from `data/`) and starts it again. For an older backup, restore the
-`analytics_server` location with the autorestic project's `restore-specific.sh`
+`analytics_server` location with the resticprofile project's `restore-specific.sh`
 first.
 
 | Variable | Default |

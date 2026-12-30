@@ -1,15 +1,12 @@
-#! /usr/bin/env bash
-
+#!/usr/bin/env bash
+# Restore (part of) one location.
+. "$(dirname "${BASH_SOURCE[0]}")/common.sh"
 set -euo pipefail
 
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" >/dev/null 2>&1 && pwd)"
-. "$SCRIPT_DIR/rclone-pass.sh"
-
-# Default values
-TAG="latest"
-INCLUDE="*"
-CONFIG="{{ dest_path_full }}/config/.autorestic.yaml"
+SNAPSHOT="latest"
+INCLUDE=""
 LOCATION="home_user"
+REMOTE=""
 TO=~/restored/specific
 
 usage() {
@@ -17,43 +14,43 @@ usage() {
 Usage: $(basename "$0") [options]
 
 Options:
-	-i, --include PATH    Include path or pattern to restore (required)
-	-t, --tag TAG         Restore tag (default: $TAG)
-	-c, --config PATH     Path to autorestic config (default: $CONFIG)
-	-l, --location NAME   Location name in autorestic (default: $LOCATION)
-			--to PATH         Destination directory (default: $TO)
+	-i, --include PATH    Path or pattern to restore (default: everything)
+	-t, --tag SNAPSHOT    Snapshot ID (default: $SNAPSHOT)
+	-l, --location NAME   Location: ${LOCATIONS[*]} (default: $LOCATION)
+	-r, --remote NAME     Remote to restore from (default: the first of the location)
+	    --to PATH         Destination directory (default: $TO)
 	-h, --help            Show this help
 EOF
-	exit 1
+	exit "${1:-1}"
 }
 
-# Parse arguments (supports long options)
 while [[ $# -gt 0 ]]; do
 	case "$1" in
-		-i|--include)
-			INCLUDE="$2"; shift 2;;
-		-t|--tag)
-			TAG="$2"; shift 2;;
-		-c|--config)
-			CONFIG="$2"; shift 2;;
-		-l|--location)
-			LOCATION="$2"; shift 2;;
-		--to)
-			TO="$2"; shift 2;;
-		-h|--help)
-			usage;;
-		--)
-			shift; break;;
+		-h|--help) usage 0;;
+		-i|--include|-t|--tag|-l|--location|-r|--remote|--to)
+			[[ $# -ge 2 ]] || usage
+			case "$1" in
+				-i|--include) INCLUDE="$2";;
+				-t|--tag) SNAPSHOT="$2";;
+				-l|--location) LOCATION="$2";;
+				-r|--remote) REMOTE="$2";;
+				--to) TO="$2";;
+			esac
+			shift 2;;
 		*)
-			# allow a single positional parameter as include for backward compatibility
-			if [[ -z "$INCLUDE" ]]; then
-				INCLUDE="$1"; shift
-			else
-				echo "Unknown argument: $1" >&2
-				usage
-			fi
-			;;
+			echo "Unknown argument: $1" >&2
+			usage;;
 	esac
 done
 
-autorestic restore -l "$LOCATION" -c "$CONFIG" "$TAG" --to "$TO" --include "$INCLUDE"
+require_location "$LOCATION"
+[[ -n "$REMOTE" ]] || REMOTE="${LOCATION_REMOTES[$LOCATION]%% *}"
+if [[ " ${LOCATION_REMOTES[$LOCATION]} " != *" $REMOTE "* ]]; then
+	echo "Location $LOCATION has no remote '$REMOTE': ${LOCATION_REMOTES[$LOCATION]}" >&2
+	exit 1
+fi
+
+# --path picks the latest snapshot of this location, whichever tool made it
+args=(restore "$SNAPSHOT" --target "$TO" --path "${LOCATION_PATH[$LOCATION]}")
+[[ -z "$INCLUDE" ]] || args+=(--include "$INCLUDE")
+rp_read "$LOCATION-$REMOTE" "${args[@]}"

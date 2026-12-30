@@ -1,5 +1,5 @@
 ---
-- name: Show backup keys for Autorestic
+- name: Show backup keys for restic
   hosts: backup_restic_node
   become: false
   become_user: "{{ standard_user }}"

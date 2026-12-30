@@ -43,6 +43,12 @@
           - captured_units[5].Timer.OnCalendar == '*-*-* 00:00:00 Asia/Yakutsk'
     - name: Load Restic defaults
       ansible.builtin.include_vars: ../../../install_backup_node_restic/defaults/main.yml
+    - name: Set the backup locations
+      ansible.builtin.set_fact:
+        restic_node_vars:
+          locations:
+            home_user: {from: /home/nobody, to: [remote], schedule: "*-*-* 00/2:00:00"}
+          remotes: {}
     - ansible.builtin.include_tasks: ../../../install_backup_node_restic/tasks/systemd.yml
     - ansible.builtin.assert:
         that:
@@ -50,19 +56,21 @@
           - captured_units[6].user == 'root'
           - not captured_units[6].manage_state
           - "'NoNewPrivileges' not in captured_units[6].Service"
-          - captured_units[7].Timer.OnCalendar == '*-*-* *:00,30:00'
+          - captured_units[6].name == 'resticprofile-backup-home_user'
+          - "'/scripts/backup.sh' in captured_units[6].Service.ExecStart"
+          - "' home_user' in captured_units[6].Service.ExecStart"
+          - captured_units[7].Timer.OnCalendar == '*-*-* 00/2:00:00'
           - captured_units[9].Timer.OnCalendar == '*-*-* 00:16:00'
-          - captured_cron_jobs[-2].name == 'Autorestic backup'
-          - captured_cron_jobs[-1].name == 'Autorestic forget'
+          - captured_units[11].Timer.OnCalendar == 'Sun *-*-* 03:30:00'
     - name: Load certificate copy defaults
       ansible.builtin.include_vars: ../../../install_webfeatures_certcopy/defaults/main.yml
     - ansible.builtin.include_tasks: ../../../install_webfeatures_certcopy/tasks/systemd.yml
     - ansible.builtin.assert:
         that:
-          - captured_units[10].scope == 'user'
-          - "'/usr/bin/sudo -n --' in captured_units[10].Service.ExecStart"
-          - captured_units[10].Service.NoNewPrivileges == 'no'
-          - captured_units[11].Timer.Persistent == 'true'
+          - captured_units[12].scope == 'user'
+          - "'/usr/bin/sudo -n --' in captured_units[12].Service.ExecStart"
+          - captured_units[12].Service.NoNewPrivileges == 'no'
+          - captured_units[13].Timer.Persistent == 'true'
     - name: Exercise monitored Git command
       ansible.builtin.include_tasks: ../../../git_sync/tasks/systemd.yml
       vars:
@@ -72,8 +80,8 @@
         cron_wrapped_task_suffix: ''
     - ansible.builtin.assert:
         that:
-          - "'/tmp/monitor.sh --job-name' in captured_units[12].Service.ExecStart"
-          - "' -- ' in captured_units[12].Service.ExecStart"
+          - "'/tmp/monitor.sh --job-name' in captured_units[14].Service.ExecStart"
+          - "' -- ' in captured_units[14].Service.ExecStart"
     - name: Exercise monitored Restic command as root
       ansible.builtin.include_tasks: ../../../install_backup_node_restic/tasks/systemd-job.yml
       vars:
@@ -84,7 +92,7 @@
     - ansible.builtin.assert:
         that:
           - captured_units[-2].scope == 'system'
-          - "'--job-name autorestic_backup --' in captured_units[-2].Service.ExecStart"
+          - "'--job-name resticprofile_backup_home_user --' in captured_units[-2].Service.ExecStart"
     - name: Exercise monitored certificate copy command
       ansible.builtin.include_tasks: ../../../install_webfeatures_certcopy/tasks/systemd.yml
       vars:
@@ -113,14 +121,22 @@
     - ansible.builtin.assert:
         that:
           - captured_states[-1] == 'absent'
+    - name: Remove the autorestic schedules
+      ansible.builtin.include_tasks: ../../../install_backup_node_restic/tasks/remove_autorestic_schedules.yml
+    - ansible.builtin.assert:
+        that:
+          - captured_states[-1] == 'absent'
+          - captured_units[-4:] | map(attribute='name') | unique | list == ['autorestic-backup', 'autorestic-forget']
+          - "captured_cron_jobs[-2] == {'user': 'root', 'name': 'Autorestic backup'}"
+          - "captured_cron_jobs[-1] == {'user': 'root', 'name': 'Autorestic forget'}"
     - name: Mark the captured units like the real helper does
       ansible.builtin.include_tasks: ../tasks/mark-units.yml
       vars:
-        systemd_timer_units: "{{ captured_units[:12] }}"
+        systemd_timer_units: "{{ captured_units[:14] }}"
         systemd_timer_marker: ansible-my
     - ansible.builtin.assert:
         that:
-          - systemd_timer_marked_units | length == 12
+          - systemd_timer_marked_units | length == 14
           - systemd_timer_marked_units | map(attribute='Unit') | map(attribute='X-Managed-By') | unique | list == ['ansible-my']
           - systemd_timer_marked_units[0].Unit.Description == captured_units[0].Unit.Description
           - "'X-Managed-By' not in captured_units[0].Unit"
@@ -160,7 +176,7 @@
               {% endfor %}
           loop: "{{ systemd_timer_marked_units }}"
         - ansible.builtin.command:
-            argv: "{{ ['systemd-analyze', 'verify'] + (captured_units[:12] | map(attribute='name') | zip(captured_units[:12] | map(attribute='type')) | map('join', '.') | map('regex_replace', '^', unit_directory.path ~ '/') | list) }}"
+            argv: "{{ ['systemd-analyze', 'verify'] + (captured_units[:14] | map(attribute='name') | zip(captured_units[:14] | map(attribute='type')) | map('join', '.') | map('regex_replace', '^', unit_directory.path ~ '/') | list) }}"
           register: unit_verify
           changed_when: false
           failed_when: false

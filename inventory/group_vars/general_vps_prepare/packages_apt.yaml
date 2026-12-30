@@ -1,6 +1,6 @@
 ---
 # Packages from third-party APT repositories. "registry" is a key of
-# packages_apt_extra_repositories (packages_apt_extra_repositories.yaml).
+# packages_apt_extra_repositories (packages_apt_repositories.yaml).
 
 packages_apt_extra_list_required:
   uninstall:

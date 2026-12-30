@@ -1,6 +1,6 @@
 ---
 # Consistent VictoriaMetrics snapshot copied by vmbackup into
-# {{ victoriametrics_backup_dir }}, shipped by the autorestic location analytics_server.
+# {{ victoriametrics_backup_dir }}, shipped by the restic location analytics_server.
 # Installed when analytics_server_backup_enabled (host in backup_restic_node);
 # removed otherwise or with role_state: absent. Backup data is never removed here.
 - name: Decide whether the VictoriaMetrics backup is installed

@@ -1,7 +1,5 @@
-#! /usr/bin/env bash
+#!/usr/bin/env bash
+# Remove all restic locks. Only when no backup is running on any host that uses the repository.
+. "$(dirname "${BASH_SOURCE[0]}")/common.sh"
 
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" >/dev/null 2>&1 && pwd)"
-. "$SCRIPT_DIR/rclone-pass.sh"
-
-autorestic unlock --force -c {{ dest_path_full }}/config/.autorestic.yaml -v
-autorestic exec -c {{ dest_path_full }}/config/.autorestic.yaml -av -- unlock
+for_remotes rp_read unlock --remove-all

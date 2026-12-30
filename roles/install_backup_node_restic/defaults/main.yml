@@ -1,6 +1,6 @@
 ---
 # defaults file for roles/install_backup_node_restic
-project_dir: "{{ backup_restic_node.project.paths.autorestic | ansible.builtin.basename }}"
+project_dir: "{{ backup_restic_node.project.paths.resticprofile | ansible.builtin.basename }}"
 project_root_dir: "{{ backup_restic_node.project.root }}"
 source_asset_rootpath_project: "{{ location_custom_files_path_hostname }}/{{ project_root_dir }}"
 source_asset_fullpath_project: "{{ source_asset_rootpath_project }}/{{ project_dir }}/"
@@ -16,20 +16,47 @@ dest_path_full: "{{ dest_path_root }}/{{ project_dir }}"
 
 compose_project_name: "{{ project_dir }}"
 
+# Installed when missing. The package depends on restic.
+restic_node_package:
+  type: package
+  registry: wakemeops
+  name: resticprofile
+restic_node_restic_binary: /usr/bin/restic
+restic_node_resticprofile_binary: /usr/bin/resticprofile
+
+# One root-only lock per remote: runs on the same remote wait for each other
+restic_node_lock_dir: /run/lock
+restic_node_lock_wait: 6h
+# A backup that could not read some files still saves a snapshot; count it as done
+restic_node_no_error_on_warning: true
+
 # Full-filesystem backups deliberately run as root system services.
 restic_node_systemd_unit_path: /etc/systemd/system
-restic_node_backup_unit_name: autorestic-backup
-restic_node_forget_unit_name: autorestic-forget
-restic_node_backup_calendar: "*-*-* *:00,30:00"
+# One backup timer per location: <prefix>-<location>
+restic_node_backup_unit_prefix: resticprofile-backup
+restic_node_forget_unit_name: resticprofile-forget
+restic_node_prune_unit_name: resticprofile-prune
 restic_node_forget_calendar: "*-*-* 00:16:00"
+restic_node_prune_calendar: "Sun *-*-* 03:30:00"
 restic_node_backup_randomized_delay: "5min"
+restic_node_prune_randomized_delay: "1h"
 restic_node_timeout: "24h"
-# Seconds allowed for the autorestic configuration check before the play fails
+# Seconds allowed for opening (or creating) the repositories before the play fails
 restic_node_check_timeout: 360
-restic_node_migrate_legacy_cron: true
+
+# Remove autorestic (timers, cron jobs, binary, project files) once the first
+# resticprofile backup has succeeded. Does nothing on hosts without it.
+restic_node_migrate_autorestic: true
+restic_node_legacy_dir: "{{ dest_path_root }}/autorestic"
+# Pushgateway address and credentials of the monitoring wrapper, if installed
+restic_node_legacy_monitor_config: >-
+  {{ (cron_wrapped_task_prefix | dirname if cron_wrapped_task_prefix | default('') | length > 0
+      else '/home/' ~ standard_user ~ '/analytics-node/pushgateway/scripts') ~ '/monitor-cronjob.conf' }}
+restic_node_legacy_unit_names: [autorestic-backup, autorestic-forget]
 restic_node_legacy_cron_names:
   - "{{ restic_node_cron_job_name | default('Autorestic backup') }}"
   - "{{ restic_node_cron_job_name_forget | default('Autorestic forget') }}"
+
 restic_excludes_list_files:
   - excludes-common.txt
   - excludes-dev-build.txt
@@ -39,18 +66,33 @@ restic_excludes_list_files:
   # Empty except on analytics_server hosts
   - excludes-analytics-server.txt
 
-restic_node_timer_jobs:
-  - name: "{{ restic_node_backup_unit_name }}"
-    script: "{{ dest_path_full }}/scripts/update-cron.sh"
-    monitor_name: autorestic_backup
-    calendar: "{{ restic_node_backup_calendar }}"
-    randomized_delay: "{{ restic_node_backup_randomized_delay }}"
+restic_node_timer_jobs: >-
+  {{ restic_node_backup_timer_jobs + restic_node_repository_timer_jobs }}
+restic_node_backup_timer_jobs: |-
+  {% set jobs = [] %}
+  {% for name, location in ((restic_node_vars | default({})).locations | default({})).items() %}
+  {% set _ = jobs.append({
+    'name': restic_node_backup_unit_prefix ~ '-' ~ name,
+    'script': dest_path_full ~ '/scripts/backup.sh',
+    'args': [name],
+    'monitor_name': 'resticprofile_backup_' ~ name,
+    'calendar': location.schedule,
+    'randomized_delay': restic_node_backup_randomized_delay}) %}
+  {% endfor %}
+  {{ jobs }}
+restic_node_repository_timer_jobs:
   - name: "{{ restic_node_forget_unit_name }}"
     script: "{{ dest_path_full }}/scripts/forget.sh"
-    monitor_name: autorestic_forget
+    monitor_name: resticprofile_forget
     calendar: "{{ restic_node_forget_calendar }}"
     randomized_delay: "0"
+  - name: "{{ restic_node_prune_unit_name }}"
+    script: "{{ dest_path_full }}/scripts/prune.sh"
+    monitor_name: resticprofile_prune
+    calendar: "{{ restic_node_prune_calendar }}"
+    randomized_delay: "{{ restic_node_prune_randomized_delay }}"
 
+# Applied per location by forget.sh; prune.sh then frees the space
 restic_global_forget:
   keep-last: 5
   keep-daily: 4

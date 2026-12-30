@@ -1,1 +1,8 @@
-yq eval '.backends | to_entries | .[] | {"name": .key, "key": .value.key, "path": .value.path}' {{ dest_path_full }}/config/.autorestic.yaml
+#!/usr/bin/env bash
+# Print the repository passwords.
+. "$(dirname "${BASH_SOURCE[0]}")/common.sh"
+
+for remote in "${REMOTES[@]}"; do
+  echo "name: $remote"
+  echo "key: $(cat "$KEYS_DIR/$remote.key")"
+done

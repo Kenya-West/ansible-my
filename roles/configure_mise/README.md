@@ -120,7 +120,7 @@ their `Ansible managed` header.
 | `mise run vps:units -l [query]` | print the table: name, scope (`system` / `user:<account>`), state, last timer run, next run (`off` = timer stopped) |
 | `mise run vps:units topgrade` | an exact name, or a part matching one unit, skips the picker |
 | `mise run vps:units topgrade logs` | …and an action skips the menu |
-| `mise run vps:units -y autorestic-backup start` | mutating actions ask first unless `-y` (required without a terminal) |
+| `mise run vps:units -y resticprofile-backup-home_user start` | mutating actions ask first unless `-y` (required without a terminal) |
 | `mise run vps:units -A` | also units with only an `Ansible managed` header |
 
 Actions: `status`, `logs` (journal at its end in the pager), `follow`,

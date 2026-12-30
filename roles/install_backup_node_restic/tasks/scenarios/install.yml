@@ -50,27 +50,35 @@
   tags:
     - update_config_hard
 
-- name: Add prefix dest_path_full to each of restic_excludes_list_files
-  set_fact:
-    restic_excludes_list_files: "{{ [dest_path_full + '/config/excludes'] | product(restic_excludes_list_files) | map('join', '/') | list }}"
+- name: Check if resticprofile and restic are installed
+  ansible.builtin.stat:
+    path: "{{ restic_binary }}"
+  loop: ["{{ restic_node_resticprofile_binary }}", "{{ restic_node_restic_binary }}"]
+  loop_control:
+    loop_var: restic_binary
+  register: restic_node_binaries
 
-- name: Check if restic is installed
-  ansible.builtin.shell: restic version
-  register: restic_version
-  ignore_errors: true
-
-- name: Run autorestic install if restic is not installed
+- name: Install resticprofile, which brings restic
+  when: restic_node_binaries.results | rejectattr('stat.exists') | list | length > 0
   become: true
   become_user: root
-  ansible.builtin.shell: autorestic install
-  when: restic_version.rc != 0
+  block:
+    - name: Install the resticprofile package
+      ansible.builtin.include_role:
+        name: install_packages_apt_extra
+      vars:
+        packages_apt_extra_list:
+          install:
+            apt: ["{{ restic_node_package }}"]
 
-- name: Check again if restic is installed
-  ansible.builtin.shell: restic version
-  register: restic_version_newly_installed
-  when: restic_version.rc != 0
+- name: Check that resticprofile and restic run
+  ansible.builtin.command: "{{ restic_binary }} version"
+  loop: ["{{ restic_node_resticprofile_binary }}", "{{ restic_node_restic_binary }}"]
+  loop_control:
+    loop_var: restic_binary
+  changed_when: false
 
-- name: copy_files_templating
+- name: Deploy the configuration and scripts
   ansible.builtin.include_role:
     name: kwtoolset/copy_files_templating
     apply:
@@ -81,7 +89,7 @@
     copy_files_templating_dir_list:
       - src: "{{ source_path }}"
         dest: "{{ dest_path_full }}"
-        default_mode: "0775"
+        default_mode: "0750"
   with_items: "{{ source_paths }}"
   loop_control:
     loop_var: source_path
@@ -89,150 +97,86 @@
     - update_config_hard
     - update_config_soft
 
-- name: copy_files_templating
+- name: Deploy only the scripts (--tags update_scripts)
   ansible.builtin.include_role:
     name: kwtoolset/copy_files_templating
     apply:
       tags:
-        - none
+        - never
         - update_scripts
   vars:
     copy_files_templating_dir_list:
       - src: "{{ (source_path | default('') | regex_replace('/$','')) ~ '/scripts' }}"
         dest: "{{ dest_path_full }}"
-        default_mode: "0775"
+        default_mode: "0750"
   with_items: "{{ source_paths }}"
   loop_control:
     loop_var: source_path
   tags:
-    - none
+    - never
     - update_scripts
 
-- name: Remove invalid locations in Autorestic config file
-  ansible.builtin.include_role:
-    name: remove_invalid_locations_autorestic
-  vars:
-    remove_invalid_locations_autorestic_config_path: "{{ dest_path_full }}/config/.autorestic.yaml"
-
-- name: Make all scripts executable in one go
-  ansible.builtin.shell: |
-    find "{{ dest_path_full }}/scripts" -type f -name '*.sh' -exec chmod 0775 {} +
-
-# Check
-- name: Get info about configuration
+- name: Create the directory of the repository passwords
   become: true
   become_user: root
-  ansible.builtin.shell:
-    cmd: "./info.sh"
+  ansible.builtin.file:
+    path: "{{ dest_path_full }}/config/keys"
+    state: directory
+    owner: "{{ standard_user }}"
+    group: "{{ standard_user }}"
+    mode: "0700"
+  tags:
+    - update_config_hard
+    - update_config_soft
+
+- name: Write the repository passwords
+  become: true
+  become_user: root
+  ansible.builtin.copy:
+    content: "{{ restic_remote.value.key }}\n"
+    dest: "{{ dest_path_full }}/config/keys/{{ restic_remote.key }}.key"
+    owner: "{{ standard_user }}"
+    group: "{{ standard_user }}"
+    mode: "0600"
+  loop: "{{ restic_node_vars.remotes | dict2items }}"
+  loop_control:
+    loop_var: restic_remote
+    label: "{{ restic_remote.key }}"
+  no_log: true
+  tags:
+    - update_config_hard
+    - update_config_soft
+
+- name: Check the configuration
+  become: true
+  become_user: root
+  ansible.builtin.command:
+    cmd: ./info.sh
     chdir: "{{ dest_path_full }}/scripts"
+  changed_when: false
 
-- name: Check configuration
+# Any failure from here to the first backup stops the play. An autorestic that is
+# still installed then keeps backing up.
+- name: Open the repositories, creating those that do not exist
   become: true
   become_user: root
-  ansible.builtin.shell:
-    cmd: "timeout {{ restic_node_check_timeout }} ./check.sh"
+  ansible.builtin.command:
+    cmd: "timeout {{ restic_node_check_timeout }} ./init.sh"
     chdir: "{{ dest_path_full }}/scripts"
-  ignore_errors: true
-  register: autorestic_check_config
+  register: restic_node_init
+  changed_when: "'repository created' in restic_node_init.stdout"
 
-- name: Debug configuration
-  debug:
-    var: autorestic_check_config
-
-- name: Fail if configuration check timed out
-  ansible.builtin.fail:
-    msg: "Configuration check exceeded {{ restic_node_check_timeout }} seconds"
-  when: autorestic_check_config.rc == 124
-
-# Error handling
-- name: Run yq command to fix corrupted config # Look for https://github.com/cupcakearmy/autorestic/issues/315
+- name: Back up all locations
   become: true
   become_user: root
-  ansible.builtin.shell:
-    cmd: "./scripts/fix.sh"
-    chdir: "{{ dest_path_full }}"
-  when:
-    - autorestic_check_config.rc != 0
-    - "('invalid keys: forgetoption' in autorestic_check_config.stdout) or ('invalid keys: copyoption' in autorestic_check_config.stdout)"
-
-- name: Check if autorestic is running
-  become: true
-  become_user: root
-  ansible.builtin.shell:
-    cmd: "ps aux | grep autorestic | grep -v grep"
-  failed_when: false
-  when:
-    - autorestic_check_config.rc != 0
-    - "'an instance is already running' in autorestic_check_config.stdout"
-  register: autorestic_processes
-
-- name: Run unlock.sh script
-  become: true
-  become_user: root
-  ansible.builtin.shell:
-    cmd: "./scripts/unlock.sh"
-    chdir: "{{ dest_path_full }}"
-  when:
-    - autorestic_check_config.rc != 0
-    - "'an instance is already running' in autorestic_check_config.stdout"
-    - autorestic_processes.stdout == ""
-
-# Backup: first try
-- name: Make a backup using update.sh script
-  become: true
-  become_user: root
-  ansible.builtin.shell:
-    cmd: "./scripts/update.sh"
-    chdir: "{{ dest_path_full }}"
-  register: backup_result
-  ignore_errors: true
-
-- name: Run yq command to fix corrupted config # Look for https://github.com/cupcakearmy/autorestic/issues/315
-  become: true
-  become_user: root
-  ansible.builtin.shell:
-    cmd: "./scripts/fix.sh"
-    chdir: "{{ dest_path_full }}"
-  when: backup_result.rc != 0
-
-# Backup: second try
-- name: Make a backup again using update.sh script because of the first failure
-  become: true
-  become_user: root
-  ansible.builtin.shell:
-    cmd: "./scripts/update.sh"
-    chdir: "{{ dest_path_full }}"
-  register: backup_result
-  when:
-    - backup_result.rc != 0
-    - "('invalid keys: forgetoption' in backup_result.stdout) or ('invalid keys: copyoption' in backup_result.stdout)"
+  ansible.builtin.command:
+    cmd: ./update.sh
+    chdir: "{{ dest_path_full }}/scripts"
 
 - name: Include show_keys scenario tasks to show keys after installation
   ansible.builtin.include_tasks: show_keys.yml
 
-# Change permissions for config for easier access
-- name: Find config files to change permissions
-  become: true
-  become_user: root
-  ansible.builtin.find:
-    paths: "{{ dest_path_full }}/config/"
-    patterns: ".autorestic.*"
-    hidden: true
-  register: autorestic_config_files_to_change_perms
-
-- name: Change config files ownership to user and access rights to 775
-  become: true
-  become_user: root
-  ansible.builtin.file:
-    path: "{{ autorestic_file.path }}"
-    owner: "{{ standard_user }}"
-    group: "{{ standard_user }}"
-    mode: "0775"
-  loop: "{{ autorestic_config_files_to_change_perms.files }}"
-  loop_control:
-    loop_var: autorestic_file
-
-- name: Install Autorestic services and timers and remove legacy cron schedules
+- name: Install the restic services and timers
   ansible.builtin.include_tasks:
     file: ../systemd.yml
     apply:
@@ -240,3 +184,7 @@
   tags:
     - update_config_hard
     - update_systemd_timer
+
+- name: Remove autorestic after the first successful backup
+  ansible.builtin.include_tasks: ../migrate_autorestic.yml
+  when: restic_node_migrate_autorestic | bool

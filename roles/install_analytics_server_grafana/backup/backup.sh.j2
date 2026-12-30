@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Managed by Ansible (install_analytics_server_grafana, tasks/backup.yml).
 # Writes a consistent copy of grafana.db with SQLite's online-backup API, checks it
-# and replaces the previous copy only when the check passes. Autorestic ships the
+# and replaces the previous copy only when the check passes. Restic ships the
 # dump directory (location analytics_server).
 set -euo pipefail
 

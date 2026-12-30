@@ -1,5 +1,5 @@
 ---
-- name: Install and configure an Autorestic backup
+- name: Install and configure restic backups with resticprofile
   hosts: backup_restic_node
   become: false
   become_user: "{{ standard_user }}"
@@ -8,5 +8,5 @@
     - name: kwtoolset/resolve_host_relations
       vars:
         resolve_host_relations_group: backup_restic_server
-        resolve_host_relations_component: autorestic
+        resolve_host_relations_component: resticprofile
     - install_backup_node_restic

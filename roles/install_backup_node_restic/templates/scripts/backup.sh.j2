@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+# Back up the given locations: backup.sh <location>...
+. "$(dirname "${BASH_SOURCE[0]}")/common.sh"
+
+[[ $# -gt 0 ]] || { echo "Usage: $(basename "$0") <location>... (${LOCATIONS[*]})" >&2; exit 1; }
+for name in "$@"; do require_location "$name" || exit 1; done
+for_locations "$*" rp backup

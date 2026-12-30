@@ -6,7 +6,7 @@
 #
 # Without a path it uses the latest local snapshot in {{ grafana_backup_dir }}.
 # For an older one, restore it from restic first (restore-specific.sh of the
-# autorestic project, location analytics_server) and pass its path.
+# resticprofile project, location analytics_server) and pass its path.
 # The current database is kept next to it as grafana.db.before-restore-<time>.
 set -euo pipefail
 
