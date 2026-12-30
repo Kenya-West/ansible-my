@@ -8,18 +8,14 @@ backup_restic_node_locations_additional:
 {% for remote in setup_node_backup_restic_remotes %}
       - {{ remote }}
 {% endfor %}
-    cron: 0 0 * * FRI
-    options:
-      tobereplacedwith: complete_options
+    schedule: "Fri *-*-* 00:00:00"
   mongodb:
     from: "{{ o }} mongodump_backup_location_root_path {{ c }}"
     to:
 {% for remote in setup_node_backup_restic_remotes %}
       - {{ remote }}
 {% endfor %}
-    cron: 0 0 * * FRI
-    options:
-      tobereplacedwith: complete_options
+    schedule: "Fri *-*-* 00:00:00"
 
 # The restic repository password of this host on every remote of
 # backup_restic_node_remotes_base. Generated once, here; keep it safe.
@@ -37,17 +33,13 @@ backup_restic_node_remotes_additional:
 #     from: "{{ o }} pgdump_backup_location_root_path {{ c }}"
 #     to:
 #       - <remote name>
-#     cron: 0 0 * * FRI
-#     options:
-#       tobereplacedwith: complete_options
+#     schedule: "Fri *-*-* 00:00:00"
 #
 #   mongodb:
 #     from: "{{ o }} mongodump_backup_location_root_path {{ c }}"
 #     to:
 #       - <remote name>
-#     cron: 0 0 * * FRI
-#     options:
-#       tobereplacedwith: complete_options
+#     schedule: "Fri *-*-* 00:00:00"
 #
 # backup_restic_node_remotes_additional:
 #   <remote name>:

@@ -1,7 +1,7 @@
 - name: Check if backup directories exist
   ansible.builtin.stat:
     path: "{{ dir }}"
-  loop: "{{ [backup_restic_node.project.paths.rclone] + [backup_restic_node.project.paths.autorestic] }}"
+  loop: "{{ [backup_restic_node.project.paths.rclone] + [backup_restic_node.project.paths.resticprofile] }}"
   loop_control:
     loop_var: dir
   register: backup_dirs_result
@@ -9,15 +9,15 @@
     - "'backup_restic_node' in (group_names | default([]))"
     - backup_restic_node.project.paths | length > 0
 
-- name: Check if rclone and autorestic binaries exist
+- name: Check if rclone and resticprofile binaries exist
   ansible.builtin.shell:
     cmd: |
       if ! command -v rclone &> /dev/null; then
         echo "rclone not found"
         exit 1
       fi
-      if ! command -v autorestic &> /dev/null; then
-        echo "autorestic not found"
+      if ! command -v resticprofile &> /dev/null; then
+        echo "resticprofile not found"
         exit 1
       fi
   register: binaries_check_result
@@ -36,27 +36,6 @@
     - binaries_check_result is defined
     - binaries_check_result is not failed
     - binaries_check_result is not skipped
-
-- name: Force unlock restic repository
-  become: true
-  become_user: root
-  ansible.builtin.shell:
-    cmd: "./scripts/unlock-force.sh"
-    chdir: "{{ dest_path_full }}"
-  register: unlock_result
-  when:
-    - backup_restic_node_deployed is defined and backup_restic_node_deployed is true
-
-- name: Assert that the unlock was successful
-  ansible.builtin.assert:
-    that:
-      - unlock_result.rc == 0
-      - '"Unlock successful" in unlock_result.stdout'
-    fail_msg: "Failed to unlock the restic repository. Please check the output for details."
-  tags:
-    - show_keys
-  when:
-    - backup_restic_node_deployed is defined and backup_restic_node_deployed is true
 
 - name: Show keys by running key.sh script
   become: true

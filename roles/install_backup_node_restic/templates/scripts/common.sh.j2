@@ -1,0 +1,73 @@
+# Sourced by the other scripts.
+# shellcheck shell=bash
+PATH="/usr/local/bin:/usr/bin:/bin"
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" >/dev/null 2>&1 && pwd)"
+. "$SCRIPT_DIR/rclone-pass.sh"
+
+CONFIG={{ (dest_path_full ~ '/config/profiles.yaml') | quote }}
+KEYS_DIR={{ (dest_path_full ~ '/config/keys') | quote }}
+LOCK_WAIT={{ restic_node_lock_wait | quote }}
+
+# Names of the remotes; the profile of a remote is remote-<name>
+REMOTES=({{ restic_node_vars.remotes | map('quote') | join(' ') }})
+# Location -> its remotes, separated by spaces; profiles are <location>-<remote>
+declare -A LOCATION_REMOTES=(
+{% for name, location in restic_node_vars.locations.items() %}
+  [{{ name }}]={{ location.to | join(' ') | quote }}
+{% endfor %}
+)
+# Location -> its path
+declare -A LOCATION_PATH=(
+{% for name, location in restic_node_vars.locations.items() %}
+  [{{ name }}]={{ location.from | quote }}
+{% endfor %}
+)
+LOCATIONS=({{ restic_node_vars.locations | map('quote') | join(' ') }})
+
+require_location() {
+  if [[ -z "${1:-}" || -z "${LOCATION_REMOTES[$1]:-}" ]]; then
+    echo "Unknown location '${1:-}'. Locations: ${LOCATIONS[*]}" >&2
+    return 1
+  fi
+}
+
+# rp <profile> <command...>: changes the repository, waits for other runs
+rp() {
+  local profile="$1"; shift
+  {{ restic_node_resticprofile_binary }} --config "$CONFIG" --name "$profile" --lock-wait "$LOCK_WAIT" "$@"
+}
+
+# rp_read <profile> <command...>: does not wait for a running backup
+rp_read() {
+  local profile="$1"; shift
+  {{ restic_node_resticprofile_binary }} --config "$CONFIG" --name "$profile" --no-lock "$@"
+}
+
+# for_remotes <rp|rp_read> <command...>, for_locations "<names>" <rp|rp_read> <command...>
+# Run on every profile even if one fails, then return 1 if any did. A
+# resticprofile group cannot be used: with continue-on-error it returns 0.
+for_remotes() {
+  local run="$1" remote failed=(); shift
+  for remote in "${REMOTES[@]}"; do
+    echo "== remote-$remote: $1"
+    "$run" "remote-$remote" "$@" || failed+=("remote-$remote")
+  done
+  report_failed "${failed[@]}"
+}
+
+for_locations() {
+  local names="$1" run="$2" name remote failed=(); shift 2
+  for name in $names; do
+    for remote in ${LOCATION_REMOTES[$name]}; do
+      echo "== $name-$remote: $1"
+      "$run" "$name-$remote" "$@" || failed+=("$name-$remote")
+    done
+  done
+  report_failed "${failed[@]}"
+}
+
+report_failed() {
+  [[ $# -eq 0 ]] && return 0
+  echo "Failed: $*" >&2
+  return 1
+}

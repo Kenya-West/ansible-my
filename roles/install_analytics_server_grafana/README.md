@@ -19,7 +19,7 @@ with `role_state: absent`. Backup data is never deleted.
   throwaway `python:3-alpine` container. It runs `PRAGMA integrity_check` on the copy
   and replaces `/etc/analytics_server/backup/grafana/grafana.db` only when the check
   passes.
-- Autorestic ships `/etc/analytics_server/backup` (location `analytics_server`, daily
+- Restic ships `/etc/analytics_server/backup` (location `analytics_server`, daily
   at 04:00). The live `grafana.db*` is excluded from `home_user`.
 
 ```bash
@@ -38,7 +38,7 @@ cd ~/analytics-server/grafana
 It stops Grafana, keeps the current database as
 `grafana.db.before-restore-<time>`, puts the snapshot in place (owner 472) and starts
 Grafana. For an older snapshot, restore the `analytics_server` location with the
-autorestic project's `restore-specific.sh` first.
+resticprofile project's `restore-specific.sh` first.
 
 | Variable | Default |
 | --- | --- |

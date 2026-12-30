@@ -1,0 +1,42 @@
+---
+# Removes autorestic. Included by the install scenario after the first
+# resticprofile backup has succeeded, and does nothing where autorestic is gone.
+- name: Look for autorestic
+  become: true
+  become_user: root
+  ansible.builtin.shell:
+    cmd: |
+      for path in /usr/local/bin/autorestic {{ restic_node_legacy_dir | quote }}{% for unit in restic_node_legacy_unit_names %} {{ (restic_node_systemd_unit_path ~ '/' ~ unit ~ '.timer') | quote }}{% endfor %}; do
+        if [ -e "$path" ]; then echo "$path"; fi
+      done
+      {% for name in restic_node_legacy_cron_names %}
+      crontab -l 2>/dev/null | grep -Fx {{ ('#Ansible: ' ~ name) | quote }} || true
+      {% endfor %}
+  register: restic_node_autorestic_found
+  changed_when: false
+  check_mode: false
+
+- name: Remove autorestic
+  when: restic_node_autorestic_found.stdout | trim | length > 0
+  block:
+    - name: Remove the autorestic schedules
+      ansible.builtin.include_tasks: remove_autorestic_schedules.yml
+
+    - name: Check that no repository password would be lost
+      ansible.builtin.include_tasks: check_autorestic_keys.yml
+
+    - name: Remove the autorestic program and project files
+      become: true
+      become_user: root
+      ansible.builtin.script:
+        cmd: >-
+          remove_autorestic.sh {{ restic_node_legacy_dir | quote }}
+          {{ restic_node_restic_binary | quote }} {{ ('/home/' ~ standard_user) | quote }}
+          {{ restic_node_legacy_keys_known | bool | lower }}
+        executable: /bin/bash
+      register: restic_node_autorestic_removal
+      changed_when: "'removed' in restic_node_autorestic_removal.stdout"
+
+    - name: Report what was removed and kept
+      ansible.builtin.debug:
+        msg: "{{ restic_node_autorestic_removal.stdout_lines | default(['skipped in check mode']) }}"

@@ -1,6 +1,5 @@
-#! /usr/bin/env bash
+#!/usr/bin/env bash
+# Back up all locations.
+. "$(dirname "${BASH_SOURCE[0]}")/common.sh"
 
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" >/dev/null 2>&1 && pwd)"
-. "$SCRIPT_DIR/rclone-pass.sh"
-
-autorestic backup -c {{ dest_path_full }}/config/.autorestic.yaml -a -v
+for_locations "${LOCATIONS[*]}" rp backup "$@"

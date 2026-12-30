@@ -1,0 +1,30 @@
+---
+# Timers, services and the root cron jobs that preceded them
+- name: Remove the autorestic schedules
+  ansible.builtin.include_tasks:
+    file: remove-units.yml
+    apply:
+      tags: [always]
+  vars:
+    restic_remove_unit_names: "{{ restic_node_legacy_unit_names }}"
+    restic_remove_cron_jobs: >-
+      {{ restic_node_legacy_cron_names | map('community.general.dict_kv', 'name')
+         | map('combine', {'user': 'root'}) | list }}
+
+# Matches the scripts too: a cron job started before its removal may still be in
+# its random delay, and would push its metrics after they are deleted below.
+- name: Wait for a running autorestic job to finish
+  become: true
+  become_user: root
+  ansible.builtin.command:
+    argv: [pgrep, -f, "^autorestic |[a]utorestic/scripts/(update-cron|forget)[.]sh"]
+  register: restic_node_autorestic_running
+  changed_when: false
+  failed_when: restic_node_autorestic_running.rc > 1
+  until: restic_node_autorestic_running.rc == 1
+  retries: 180
+  delay: 10
+  when: not ansible_check_mode
+
+- name: Delete the autorestic metrics
+  ansible.builtin.include_tasks: delete_autorestic_metrics.yml

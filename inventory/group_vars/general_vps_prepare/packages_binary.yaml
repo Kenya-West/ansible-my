@@ -6,7 +6,6 @@ packages_binary_list_required:
   - repo: mikefarah/yq
     assets:
       - yq_linux_amd64
-  - repo: cupcakearmy/autorestic
   - repo: DNSCrypt/dnscrypt-proxy
     assets:
       - ^REG:minisig

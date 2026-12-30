@@ -3,7 +3,7 @@
 Service roles publish **persistent, user-owned JSON manifests**. This role knows
 nothing about service names or bot instance counts: it reads the registry,
 validates targets, installs a generic dump runner, and reconciles user systemd
-services/timers. Restic/rclone/Autorestic remain responsible for remote storage.
+services/timers. Restic/rclone/resticprofile remain responsible for remote storage.
 
 ## Rootless Docker and paths
 
@@ -64,8 +64,8 @@ runs as root and can still read them. If your Restic process uses a different
 unprivileged account, arrange access explicitly.
 
 For an entirely home-based output root, override `pgdump_backup_location_root_path`
-in inventory. The generated Autorestic PostgreSQL location already references
-this variable; redeploy Autorestic after changing it. Set `pgdump_migrate_legacy:
+in inventory. The generated Restic PostgreSQL location already references
+this variable; redeploy Restic after changing it. Set `pgdump_migrate_legacy:
 false` once legacy cron jobs/permissions no longer require migration. Lingering
 setup still requires privilege. Changing users is an explicit migration: registries
 and timers belong to a particular account.
@@ -198,7 +198,7 @@ service uninstall workflows must remove their own manifest as part of teardown.
 - Failed/empty dumps return nonzero and leave the previous dump untouched.
 - Dumps use a same-directory temporary file, fsync and atomic replacement.
 - An output-file lock serializes timer/manual/pre-upgrade runs. Never delete lock
-  files while jobs may be running. Autorestic's existing `*.tmp`/`*.lock` excludes
+  files while jobs may be running. Restic's existing `*.tmp`/`*.lock` excludes
   prevent snapshots of staging/lock files.
 - Legacy root cron entries are removed only when their Ansible-managed job points
   into `pgdump_legacy_script_directory` (defaults to the former backup project)

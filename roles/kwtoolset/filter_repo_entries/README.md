@@ -1,8 +1,8 @@
 # filter_repo_entries
 
 Validates a list of repository entries and publishes the ones that apply to
-the current host as a fact. Used by `install_packages_extrepo` and
-`install_packages_ppa`.
+the current host as a fact. Used by `install_packages_extrepo`,
+`install_packages_ppa` and `install_packages_apt_extra`.
 
 ```yaml
 - name: Select entries for this host

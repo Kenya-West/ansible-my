@@ -1,0 +1,30 @@
+---
+# Otherwise the last pushed values stay there and JobNotRunRecently fires. Not limited
+# to analytics_node: the host may have left the group since.
+- name: Delete the autorestic metrics from the Pushgateway
+  become: true
+  become_user: root
+  ansible.builtin.shell:
+    executable: /bin/bash
+    cmd: |
+      [ -f {{ restic_node_legacy_monitor_config | quote }} ] || exit 0
+      set -u
+      PUSHGATEWAY_URL=http://localhost:9091 PUSHGATEWAY_USER= PUSHGATEWAY_PASS= INSTANCE=$(hostname)
+      . {{ restic_node_legacy_monitor_config | quote }}
+      failed=0
+      for job in autorestic_backup autorestic_forget; do
+        curl --silent --show-error --fail --max-time 20 -X DELETE \
+          ${PUSHGATEWAY_USER:+--user "$PUSHGATEWAY_USER:$PUSHGATEWAY_PASS"} \
+          "$PUSHGATEWAY_URL/metrics/job/$job/instance/$INSTANCE" || failed=1
+      done
+      exit "$failed"
+  changed_when: false
+  register: restic_node_metrics_cleanup
+  failed_when: false
+
+- name: Report metrics that could not be deleted
+  ansible.builtin.debug:
+    msg: >-
+      WARNING: could not delete the autorestic_* jobs from the Pushgateway; they will raise
+      JobNotRunRecently until deleted there. {{ restic_node_metrics_cleanup.stderr | default('') }}
+  when: restic_node_metrics_cleanup.rc | default(0) != 0

@@ -20,7 +20,7 @@ Deploy stack:
 [![VictoriaLogs](https://img.shields.io/badge/VictoriaLogs-black?style=flat&logo=VictoriaLogs&logoColor=562A65)](https://victorialogs.com/)
 [![WireGuard](https://img.shields.io/badge/WireGuard-black?style=flat&logo=WireGuard&logoColor=88171A)](https://www.wireguard.com/)
 [![Restic](https://img.shields.io/badge/Restic-black?style=flat&logo=Restic&logoColor=FF5722)](https://restic.net/)
-[![Autorestic](https://img.shields.io/badge/Autorestic-black?style=flat&logo=Autorestic&logoColor=4CAF50)](https://autorestic.vercel.app/)
+[![resticprofile](https://img.shields.io/badge/resticprofile-black?style=flat&logo=resticprofile&logoColor=4CAF50)](https://creativeprojects.github.io/resticprofile/)
 [![Caddy](https://img.shields.io/badge/Caddy-black?style=flat&logo=Caddy&logoColor=2E7D32)](https://caddyserver.com/)
 [![FRP](https://img.shields.io/badge/FRP-black?style=flat&logo=FRP&logoColor=FF5722)](https://github.com/fatedier/frp)
 [![Remnawave](https://img.shields.io/badge/Remnawave-black?style=flat&logo=Remnawave&logoColor=3BC9DB)](https://remna.st/)
@@ -84,7 +84,7 @@ See [the data model, examples and usage](https://github.com/Kenya-West/ansible-m
    - Is a ready-to-go platform to run Docker images;
    - Has fully-featured webserver (for our stack, it is [Caddy](https://github.com/homeall/caddy-reverse-proxy-cloudflare) based on [Lucas Lorentz' project](https://github.com/lucaslorentz/caddy-docker-proxy)) to run your apps;
    - Can act as proxy ([Remnawave](https://github.com/remnawave/panel), [FRP](https://github.com/fatedier/frp): frps on nodes, frpc on `proxy_client` hosts by their `host_relations`) and a VPN ([Wireguard](https://github.com/wg-easy/wg-easy));
-   - Could be able to backup itself (via [Autorestic](https://github.com/cupcakearmy/autorestic) to cloud storages or Restic server);
+   - Could be able to backup itself (via [resticprofile](https://github.com/creativeprojects/resticprofile) to cloud storages or Restic server);
    - Gives you a full-picture telemetry (setup `analytics_server` first, then deploy `analytics_node`) by metrics and maybe some logs (did not test logs much);
 
 - Every role is a modular [Ansible group](https://docs.ansible.com/ansible/2.9/modules/group_module.html), that means that you can omit or add server capabilities simply by editing your inventory files;
@@ -134,7 +134,7 @@ This repository provides a complete infrastructure-as-code solution for setting 
 - **🌐 Web server**: Done with Caddy, can run or proxy anything;
 - **🌐 VPN Infrastructure**: Complete VPN solutions with WireGuard, FRP, and Remnawave;
 - **📊 Monitoring & Analytics**: Full observability stack with Prometheus, VictoriaMetrics, VictoriaLogs, Grafana, and exporters;
-- **💾 Backup Solutions**: Automated backup systems using Autorestic;
+- **💾 Backup Solutions**: Automated backup systems using restic with resticprofile;
 - **🔒 Security**: UFW firewall, fail2ban, and SSH hardening;
 - **🛠️ Custom Toolset**: Reusable Ansible roles for common tasks.
 
@@ -162,7 +162,7 @@ This repository provides a complete infrastructure-as-code solution for setting 
 - **Alertmanager**: Intelligent alerting and notification routing
 
 ### 💾 Backup & Recovery
-- **Autorestic**: Encrypted, deduplicated backups with automation
+- **resticprofile**: Encrypted, deduplicated backups with automation
 - **rclone**: Cloud storage synchronization
 - **Automated Scheduling**: Cron-based backup execution with monitoring
 

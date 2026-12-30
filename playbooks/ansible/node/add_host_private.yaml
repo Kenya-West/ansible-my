@@ -16,7 +16,7 @@
           - web_private
         setup_node_groups_optional:
           keep_running_on_lid_close: "keep_running_on_lid_close - keep a laptop running when its lid closes"
-          backup_restic_node: "backup_restic_node - Autorestic backups of the host"
+          backup_restic_node: "backup_restic_node - Restic backups of the host"
           analytics_node: "analytics_node - exporters; the analytics server must reach the host to scrape them"
         setup_node_groups_optional_default: []
         setup_node_relation_host_groups:

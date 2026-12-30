@@ -1,0 +1,17 @@
+---
+# Replaces autorestic with resticprofile on the existing repositories.
+#
+# Before: backup locations in the inventory use `schedule` (systemd OnCalendar)
+# instead of `cron`, and have no `options`. The role stops on the old format.
+#
+# The role installs resticprofile, opens the repositories and backs up every
+# location. Only then does it remove the autorestic timers, cron jobs, binary and
+# project files. If a step before that fails, autorestic keeps running.
+#
+# Start with one host: --limit=<host>
+#
+# --tags force_remove_autorestic removes autorestic even if something is broken: it
+# skips invalid locations and unreachable remotes, sets up and backs up the rest, and
+# removes what exists of autorestic. A host where nothing works ends up WITHOUT
+# backups; the last tasks report what failed.
+- import_playbook: ../../../../backup/node/restic.yaml

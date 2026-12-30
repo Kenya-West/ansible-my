@@ -4,5 +4,5 @@ backup_restic_node:
     root: backup-restic-node
     paths:
       rclone: "{{ backup_restic_node.project.root }}/rclone"
-      autorestic: "{{ backup_restic_node.project.root }}/autorestic"
+      resticprofile: "{{ backup_restic_node.project.root }}/resticprofile"
       postgres: "{{ backup_restic_node.project.root }}/postgres"

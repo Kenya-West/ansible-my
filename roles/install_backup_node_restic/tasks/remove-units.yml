@@ -1,0 +1,16 @@
+---
+- name: Remove root-scoped timers and services
+  ansible.builtin.include_role:
+    name: kwtoolset/systemd_timer
+  vars:
+    systemd_timer_state: absent
+    systemd_timer_legacy_cron_jobs: "{{ restic_remove_cron_jobs | default([]) }}"
+    systemd_timer_units: |-
+      {% set units = [] %}
+      {% for name in restic_remove_unit_names %}
+      {% for type in ['timer', 'service'] %}
+      {% set _ = units.append({'name': name, 'type': type, 'scope': 'system', 'user': 'root',
+                               'path': restic_node_systemd_unit_path}) %}
+      {% endfor %}
+      {% endfor %}
+      {{ units }}

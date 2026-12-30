@@ -10,17 +10,108 @@
   loop_control:
     loop_var: restic_group_locations_var
 
-- name: Set fact for restic_node_vars.locations and restic_node_vars.remotes
+- name: Merge the locations and the remotes this host has a key for
+  ansible.builtin.set_fact:
+    restic_node_configured_locations: >-
+      {{ backup_restic_node_locations_base
+         | combine(restic_node_group_locations, recursive=True)
+         | combine(backup_restic_node_locations_additional|default({}), recursive=True) }}
+    restic_node_remotes: >-
+      {{ backup_restic_node_remotes_base
+         | combine(backup_restic_node_remotes_additional|default({})
+                   | dict2items
+                   | selectattr('key', 'in', backup_restic_node_remotes_base.keys() | list)
+                   | list | items2dict,
+                   recursive=True)
+         | dict2items | selectattr('value.key', 'defined') | list | items2dict }}
+  no_log: true
+
+- name: Drop unknown remotes from the locations (force_remove_autorestic only)
+  ansible.builtin.set_fact:
+    restic_node_configured_locations: >-
+      {{ restic_node_configured_locations
+         | combine({restic_location.key: restic_location.value
+                    | combine({'to': restic_location.value.to | intersect(restic_node_remotes.keys() | list)})}) }}
+  loop: "{{ restic_node_configured_locations | dict2items }}"
+  loop_control:
+    loop_var: restic_location
+    label: "{{ restic_location.key }}"
+  when:
+    - restic_node_force_remove_autorestic | bool
+    - restic_location.value is mapping
+    - restic_location.value.to | default('') is not string
+    - restic_location.value.to is sequence
+
+- name: Validate the backup locations
+  ansible.builtin.assert:
+    that:
+      - restic_location.key is match('^[A-Za-z0-9_-]+$')
+      - restic_location.value.cron is not defined
+      - restic_location.value.options is not defined
+      - restic_location.value.from is string
+      - restic_location.value.schedule | default('') | length > 0
+      - restic_location.value.to | default('') is not string
+      - restic_location.value.to | length > 0
+      - restic_location.value.to | default([]) | difference(restic_node_remotes.keys() | list) | length == 0
+    fail_msg: >-
+      Backup location {{ restic_location.key }} must have `from`, `to` (a list of remotes
+      from backup_restic_node_remotes_base that have a key in this host's
+      backup_restic_node_remotes_additional) and `schedule` (systemd OnCalendar, e.g.
+      "*-*-* 00/2:00:00"). The autorestic settings `cron` and `options` are not
+      supported any more: replace `cron` with `schedule` and delete `options`.
+    quiet: true
+  loop: "{{ restic_node_configured_locations | dict2items }}"
+  loop_control:
+    loop_var: restic_location
+    label: "{{ restic_location.key }}"
+  register: restic_node_validation
+  ignore_errors: "{{ restic_node_force_remove_autorestic | bool }}"
+
+# Without force_remove_autorestic an invalid location has already stopped the play
+- name: Keep only the valid locations
+  ansible.builtin.set_fact:
+    restic_node_invalid_locations: "{{ restic_node_invalid }}"
+    restic_node_configured_locations: >-
+      {{ restic_node_configured_locations | dict2items | rejectattr('key', 'in', restic_node_invalid)
+         | list | items2dict }}
+  vars:
+    restic_node_invalid: >-
+      {{ restic_node_validation.results | default([]) | selectattr('failed', 'defined') | selectattr('failed')
+         | map(attribute='restic_location.key') | list }}
+
+- name: Check which location sources exist
+  become: true
+  become_user: root
+  ansible.builtin.stat:
+    path: "{{ restic_source.1 }}"
+    get_checksum: false
+  loop: >-
+    {{ restic_node_configured_locations | dict2items
+       | map(attribute='key')
+       | zip(restic_node_configured_locations.values() | map(attribute='from'))
+       | list }}
+  loop_control:
+    loop_var: restic_source
+    label: "{{ restic_source.0 }}: {{ restic_source.1 }}"
+  register: restic_node_sources
+
+- name: Set the locations and remotes to configure
   ansible.builtin.set_fact:
     restic_node_vars:
       locations: >-
-        {{ backup_restic_node_locations_base
-           | combine(restic_node_group_locations, recursive=True)
-           | combine(backup_restic_node_locations_additional|default({}), recursive=True) }}
-      remotes: >-
-        {{ backup_restic_node_remotes_base
-           | combine(backup_restic_node_remotes_additional|default({})
-                     | dict2items
-                     | selectattr('key', 'in', backup_restic_node_remotes_base.keys() | list)
-                     | list | items2dict,
-                     recursive=True) }}
+        {{ restic_node_configured_locations | dict2items
+           | selectattr('key', 'in', restic_node_sources.results | selectattr('stat.exists')
+                                     | map(attribute='restic_source') | map('first') | list)
+           | list | items2dict }}
+      remotes: "{{ restic_node_remotes }}"
+  no_log: true
+
+- name: Report locations left out because their source does not exist
+  ansible.builtin.debug:
+    msg: >-
+      WARNING: not backed up, {{ restic_source_result.restic_source.1 }} does not exist:
+      {{ restic_source_result.restic_source.0 }}. Run the playbook again once it does.
+  loop: "{{ restic_node_sources.results | rejectattr('stat.exists') | list }}"
+  loop_control:
+    loop_var: restic_source_result
+    label: "{{ restic_source_result.restic_source.0 }}"

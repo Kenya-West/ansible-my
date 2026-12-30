@@ -1,8 +1,11 @@
-#! /usr/bin/env bash
+#!/usr/bin/env bash
+# Restore the latest snapshot of every location to <directory>/<location>:
+# restore.sh [directory] (default: ./restored)
+. "$(dirname "${BASH_SOURCE[0]}")/common.sh"
 
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" >/dev/null 2>&1 && pwd)"
-. "$SCRIPT_DIR/rclone-pass.sh"
-
-for label in home_user shared_ssl; do
-    autorestic restore -l "$label" -c "{{ dest_path_full }}/config/.autorestic.yaml" -v --to "./restored/$label"
+to="${1:-./restored}"
+failed=()
+for name in "${LOCATIONS[@]}"; do
+  "$SCRIPT_DIR/restore-specific.sh" --location "$name" --to "$to/$name" || failed+=("$name")
 done
+report_failed "${failed[@]}"

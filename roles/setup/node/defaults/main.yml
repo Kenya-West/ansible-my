@@ -39,7 +39,7 @@ setup_node_groups_required:
 setup_node_groups_optional:
   vpn_node: "vpn_node - Remnawave node behind Caddy (VPN/proxy)"
   analytics_node: "analytics_node - exporters feeding the analytics server"
-  backup_restic_node: "backup_restic_node - Autorestic backups of the host"
+  backup_restic_node: "backup_restic_node - Restic backups of the host"
 setup_node_groups_optional_default:
   - vpn_node
   - analytics_node

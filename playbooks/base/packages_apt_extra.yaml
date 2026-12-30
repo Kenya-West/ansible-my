@@ -1,0 +1,9 @@
+---
+- name: Install packages from third-party APT repositories
+  hosts: general_vps_prepare
+  become: true
+  become_user: root
+
+  roles:
+    - name: install_packages_apt_extra
+

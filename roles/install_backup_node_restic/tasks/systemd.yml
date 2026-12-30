@@ -1,10 +1,42 @@
 ---
-- name: Reconcile root-scoped Autorestic services and timers
+# role_state: present reconciles the timers, absent removes them.
+- name: Collect the configured locations when only the timers are reconciled
+  ansible.builtin.include_tasks:
+    file: merge_config.yml
+    apply:
+      tags: [update_config_hard, update_systemd_timer]
+  when:
+    - role_state | default('present') == 'present'
+    - restic_node_vars is not defined
+
+- name: Reconcile root-scoped restic services and timers
   ansible.builtin.include_tasks:
     file: systemd-job.yml
     apply:
-      tags: [update_config_hard, update_systemd_timer, uninstall]
+      tags: [update_config_hard, update_systemd_timer]
   loop: "{{ restic_node_timer_jobs }}"
   loop_control:
     loop_var: restic_timer_job
     label: "{{ restic_timer_job.name }}"
+  when: role_state | default('present') == 'present'
+
+- name: Find installed restic units
+  ansible.builtin.find:
+    paths: "{{ restic_node_systemd_unit_path }}"
+    use_regex: true
+    patterns:
+      - "^({{ restic_node_backup_unit_prefix }}-[A-Za-z0-9_-]+|{{ restic_node_forget_unit_name }}|{{ restic_node_prune_unit_name }})\\.(timer|service)$"
+  register: restic_node_installed_units
+
+- name: Remove the units of locations that are not configured any more
+  ansible.builtin.include_tasks:
+    file: remove-units.yml
+    apply:
+      tags: [update_config_hard, update_systemd_timer, uninstall]
+  vars:
+    restic_remove_unit_names: >-
+      {{ restic_node_installed_units.files | map(attribute='path') | map('basename')
+         | map('regex_replace', '\.(timer|service)$', '') | unique
+         | difference(restic_node_timer_jobs | map(attribute='name') | list
+                      if role_state | default('present') == 'present' else []) | sort }}
+  when: restic_remove_unit_names | length > 0

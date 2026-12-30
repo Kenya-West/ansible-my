@@ -1,27 +1,27 @@
 ---
-- name: Remove Autorestic on node
+- name: Remove restic backups (resticprofile, and autorestic if it is still there) on node
   hosts: backup_restic_node
   become: false
   become_user: "{{ standard_user }}"
   vars:
-    project_dir: autorestic
-    project_root_dir: "{{ backup_restic_node.project.root }}"
-    source_asset_rootpath_common: "{{ location_custom_files_path_common }}/{{ project_root_dir }}"
-    source_asset_fullpath_common: "{{ source_asset_rootpath_common }}/{{ project_dir }}"
-    source_asset_rootpath_project: "{{ location_custom_files_path_hostname }}/{{ project_root_dir }}"
-    source_asset_fullpath_project: "{{ source_asset_rootpath_project }}/{{ project_dir }}"
-    dest_project_rootpath: "/home/{{ standard_user }}/{{ project_root_dir }}"
-    dest_project_fullpath: "{{ dest_project_rootpath }}/{{ project_dir }}"
+    dest_project_rootpath: "/home/{{ standard_user }}/{{ backup_restic_node.project.root }}"
 
   pre_tasks:
-    - name: Stop and remove Autorestic timers before removing backup scripts
+    - name: Stop and remove restic timers before removing backup scripts
       ansible.builtin.include_role:
         name: install_backup_node_restic
         tasks_from: systemd
       vars:
         role_state: absent
 
+    - name: Stop and remove autorestic timers and cron jobs
+      ansible.builtin.include_role:
+        name: install_backup_node_restic
+        tasks_from: remove_autorestic_schedules
+
   roles:
     - name: remove_project_dirs
       vars:
-        remove_project_dirs: "['{{ dest_project_fullpath }}']"
+        remove_project_dirs:
+          - "{{ dest_project_rootpath }}/{{ backup_restic_node.project.paths.resticprofile | basename }}"
+          - "{{ dest_project_rootpath }}/autorestic"

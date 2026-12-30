@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+# Delete data that no snapshot uses. Extra arguments go to restic (--dry-run).
+. "$(dirname "${BASH_SOURCE[0]}")/common.sh"
+
+for_remotes rp prune "$@"

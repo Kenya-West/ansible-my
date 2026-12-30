@@ -1,6 +1,4 @@
-#! /usr/bin/env bash
+#!/usr/bin/env bash
+. "$(dirname "${BASH_SOURCE[0]}")/common.sh"
 
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" >/dev/null 2>&1 && pwd)"
-. "$SCRIPT_DIR/rclone-pass.sh"
-
-autorestic exec -c {{ dest_path_full }}/config/.autorestic.yaml -av -- stats latest
+for_remotes rp_read stats latest

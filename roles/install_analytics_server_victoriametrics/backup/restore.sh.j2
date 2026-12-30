@@ -7,7 +7,7 @@
 #
 # Without a directory it uses the latest local backup in {{ victoriametrics_backup_dir }}.
 # For an older one, restore it from restic first (restore-specific.sh of the
-# autorestic project, location analytics_server) and pass its victoriametrics directory.
+# resticprofile project, location analytics_server) and pass its victoriametrics directory.
 set -euo pipefail
 
 export COMPOSE_PROJECT_NAME={{ compose_project_name | quote }}

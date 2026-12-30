@@ -1,18 +1,14 @@
 ---
-- name: Reconcile Autorestic service and timer
+- name: Reconcile restic service and timer
   ansible.builtin.include_role:
     name: kwtoolset/systemd_timer
   vars:
     restic_timer_command: >-
       {{ ((cron_wrapped_task_prefix ~ ' --job-name ' ~ restic_timer_job.monitor_name ~ ' -- ')
           if 'analytics_node' in group_names and cron_wrapped_task_prefix | default('') | length > 0 else '')
-         ~ (restic_timer_job.script | quote)
+         ~ ([restic_timer_job.script] + restic_timer_job.args | default([])) | map('quote') | join(' ')
          ~ ((' ' ~ (cron_wrapped_task_suffix | default(''))) if 'analytics_node' in group_names else '') }}
-    systemd_timer_state: "{{ role_state | default('present') }}"
-    systemd_timer_legacy_cron_jobs: >-
-      {{ [{'user': 'root', 'name': restic_node_legacy_cron_names[0]},
-          {'user': 'root', 'name': restic_node_legacy_cron_names[1]}]
-         if restic_node_migrate_legacy_cron | bool and restic_timer_job.name == restic_node_forget_unit_name else [] }}
+    systemd_timer_state: present
     systemd_timer_units:
       - name: "{{ restic_timer_job.name }}"
         type: service

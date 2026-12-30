@@ -1,6 +1,6 @@
 ---
 # Consistent snapshot of grafana.db into {{ grafana_backup_dir }}, shipped by the
-# autorestic location analytics_server. Installed when analytics_server_backup_enabled
+# restic location analytics_server. Installed when analytics_server_backup_enabled
 # (host in backup_restic_node); removed otherwise or with role_state: absent.
 - name: Decide whether the Grafana backup is installed
   ansible.builtin.set_fact:
